@@ -641,7 +641,7 @@
       <option value="mug">Eeffoc mug</option>
       <option value="page">Daily text page</option>
       <option value="table-wheels">Hospital table wheels</option>
-      <option value="car-engine">Mitsubishi Eclipse Cross engine / drive</option>
+      <option value="car-engine">Mitsubishi Eclipse Cross PHEV electric start / motor whine / petrol join / regen braking</option>
       <option value="swing-chains">Web swing chains</option>
       <option value="roundabout">Roundabout turning</option>
       <option value="park-laughter">Park laughter</option>
@@ -788,6 +788,13 @@
 <button type="button" data-haptic-test="footstepBark">Feel bark chips</button>
 <button type="button" data-haptic-test="footstepGrass">Feel grass</button>
 <button type="button" data-haptic-test="footstepConcrete">Feel concrete</button>
+<button type="button" data-haptic-test="phevStart">Eclipse Cross PHEV silent electric start</button>
+<button type="button" data-haptic-test="motorWhine">PHEV electric motor whine</button>
+<button type="button" data-haptic-test="petrolJoin">PHEV petrol engine joins</button>
+<button type="button" data-haptic-test="chargingPlug">PHEV charging plug click</button>
+<button type="button" data-haptic-test="regenBrake">PHEV regenerative braking</button>
+<button type="button" data-haptic-test="battery">PHEV battery hum</button>
+<p>Mitsubishi Eclipse Cross PHEV: silent electric start, rising motor whine, petrol engine joining when needed, regenerative braking pulling energy back into the battery, charging plug click and battery hum — pretty cool, Charlie.</p>
 <p>Chapter Three route: driveway bumps, the drain dip at the end of the driveway, then Raumanga Road with exactly 7 speedbumps to count — one, two, three, four, five, six, seven — surface changes from concrete to seal to bark chips, grass and rubber at the park, web swing arcs, roundabout revolutions and seesaw rise, balance, dip and gentle thump. Chapter Four car rides use the same driveway, drain, speedbump, turn and braking sensations.</p>
 </div>
 <p class="status" id="hapticStatus" role="status" aria-live="polite">Haptics ready at 100 percent. Controller not required.</p>
@@ -1401,7 +1408,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
     {id:"eclipse-cross", place:"Driveway · the Mitsubishi Eclipse Cross", title:"Awesome people in front",
      quest:"Main quest: Get settled in the car — seating is a matter of honour.",
      narration:[
-      "Michael takes you both out for the day, driving your Mitsubishi Eclipse Cross. At the car, Parallel Charlie politely offers to sit in the back.",
+      "Michael takes you both out for the day, driving your Mitsubishi Eclipse Cross PHEV — silent electric start, motor whine rising, petrol engine ready to join, regenerative braking feeding the battery. Pretty cool. At the car, Parallel Charlie politely offers to sit in the back.",
       "You will not hear of it. Awesome people in front, you tell him. Crazy people at the back.",
       "So Parallel Charlie takes the front passenger seat like royalty, Michael drives, and you settle in the back as the self-declared crazy one, grinning the whole time. Michael is still laughing as he starts the car."],
      examine:"Seatbelts, familiar car sounds, Michael checking mirrors, Parallel Charlie sitting up very straight in the front like the awesome person he has been declared to be.",
@@ -2295,7 +2302,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
       "The roundabout, Charlie. Little you, nearly tipped back, and someone behind you pushed you back upright — thank Jehovah for those hands, across the years. Parallel Charlie winced at the story, then laughed all the way round while you pushed, didn’t want to stop, and bounced into your hug. A fright with a new ending, written in laughter.",
       "Michael stood guard behind that roundabout like a goalkeeper for joy. Nobody tips on his Monday-Tuesday-Wednesday watch. That is family, Charlie."]},
     {keys:["eclipse","mitsubishi","car","drive","driving","front seat","back seat"],lines:[
-      "The Mitsubishi Eclipse Cross, Michael driving, me in front because awesome people in front — your decree — and you in the back, crazy people at the back, grinning the whole way down Raumanga Valley Road. Perfect seating. I shall accept no appeals.",
+      "The Mitsubishi Eclipse Cross PHEV, Michael driving — silent electric start, motor whine, petrol engine joining when needed, regenerative braking, charging plug click and battery hum, pretty cool —, me in front because awesome people in front — your decree — and you in the back, crazy people at the back, grinning the whole way down Raumanga Valley Road. Perfect seating. I shall accept no appeals.",
       "Michael is a fine chauffeur of legend: portal in the morning, park by lunch, laughter at intervals. Seatbelts on, both Charlies."]},
     {keys:["messenger","message michael","texting"],lines:[
       "Michael is always on Messenger, Charlie — telling Kara the portal story before the eeffoc went cold. Family news travels at Messenger speed in this house, and honestly, it deserves to.",
@@ -3783,7 +3790,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 "use strict";
 var intensity=1,last=0,lastStyle="";
 try{var s=JSON.parse(localStorage.getItem("pb-haptics")||"{}");if(typeof s.intensity==="number")intensity=s.intensity;}catch(e){}
-var WEB={button:[25],choice:[30,30,25],select:[45],success:[60,40,90],error:[140,60,100],door:[50,80,180,50,70],wall:[160,50,110],hiddenNear:[35,70,35,70,45,60,60],hiddenFound:[70,50,110,50,180],footstepCarpet:[90],footstepWood:[45],footstepMetal:[40,35,90],footstepGrass:[120],footstepBark:[70,40,70],footstepConcrete:[40],carEngine:[900,120,500,120,700],carRide:[700,80,180,500,120,650,80,220,600,90,160,700],carBump:[180,70,110],carTurn:[650],carBrake:[550,60,180],swing:[420,180,520,180,620],roundabout:[220,70,220,70,220,70,220],hug:[800,150,900],bodily:[180,80,130,80,200],sick:[650,180,500],catheter:[450,80,550,80,300],pain:[450,80,550],relief:[750,150,850],portal:[90,60,110,60,140,60,180,60,230],news:[240,90,240,90,420],daniel:[240,90,240,90,420],persecution:[240,90,300,90,450],finalTest:[240,90,300,90,450],resurrection:[120,70,190,70,320],ministry:[320,100,320],meeting:[320,100,320],thousand:[320,100,380],shops:[70,60,80,60,120],park:[70,60,90,60,130],everlasting:[800,150,900],speedbump:[260,90,210],speedbumps7:[260,90,210,650,260,90,210,650,260,90,210,650,260,90,210,650,260,90,210,650,260,90,210,650,280,90,230],drivewayDrain:[170,70,120,90,240,80,150],surfaceRubber:[340,80,280],seesaw:[650,180,650,180,650,180,650,120,190]};
+var WEB={button:[25],choice:[30,30,25],select:[45],success:[60,40,90],error:[140,60,100],door:[50,80,180,50,70],wall:[160,50,110],hiddenNear:[35,70,35,70,45,60,60],hiddenFound:[70,50,110,50,180],footstepCarpet:[90],footstepWood:[45],footstepMetal:[40,35,90],footstepGrass:[120],footstepBark:[70,40,70],footstepConcrete:[40],carEngine:[900,120,500,120,700],carRide:[700,80,180,500,120,650,80,220,600,90,160,700],carBump:[180,70,110],carTurn:[650],carBrake:[550,60,180],swing:[420,180,520,180,620],roundabout:[220,70,220,70,220,70,220],hug:[800,150,900],bodily:[180,80,130,80,200],sick:[650,180,500],catheter:[450,80,550,80,300],pain:[450,80,550],relief:[750,150,850],portal:[90,60,110,60,140,60,180,60,230],news:[240,90,240,90,420],daniel:[240,90,240,90,420],persecution:[240,90,300,90,450],finalTest:[240,90,300,90,450],resurrection:[120,70,190,70,320],ministry:[320,100,320],meeting:[320,100,320],thousand:[320,100,380],shops:[70,60,80,60,120],park:[70,60,90,60,130],everlasting:[800,150,900],speedbump:[260,90,210],speedbumps7:[260,90,210,650,260,90,210,650,260,90,210,650,260,90,210,650,260,90,210,650,260,90,210,650,280,90,230],drivewayDrain:[170,70,120,90,240,80,150],surfaceRubber:[340,80,280],seesaw:[650,180,650,180,650,180,650,120,190],phevStart:[320,120,480],motorWhine:[240,60,280,60,320,60,360,60,400],petrolJoin:[700,80,850,80,500],chargingPlug:[80,70,130,90,650],regenBrake:[1000,80,700,80,180],battery:[380,90,380,90,520]};
 function status(m){var el=document.getElementById("hapticStatus");if(el)el.textContent=m;}
 function play(style,force){
  var now=Date.now(); if(!force&&style===lastStyle&&now-last<180)return; last=now;lastStyle=style;
@@ -3796,6 +3803,12 @@ function classify(text){
  text=(text||"").toLowerCase();
  if(/hidden item|search here|found.*keepsake|collect/.test(text))return"hiddenFound";
  if(/warmer|colder|hidden.*near|faint hum/.test(text))return"hiddenNear";
+ if(/charging|plug/.test(text))return"chargingPlug";
+ if(/regenerative|regen/.test(text))return"regenBrake";
+ if(/petrol engine joins|engine joins/.test(text))return"petrolJoin";
+ if(/motor whine|electric motor/.test(text))return"motorWhine";
+ if(/silent.*start|electric start|phev/.test(text))return"phevStart";
+ if(/battery/.test(text))return"battery";
  if(/seesaw/.test(text))return"seesaw";
  if(/7 speedbump|seven speedbump|raumanga road/.test(text))return"speedbumps7";
  if(/speedbump|speed bump/.test(text))return"speedbump";
