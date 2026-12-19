@@ -90,20 +90,20 @@ enum DualSenseHaptics {
     private static func adaptiveTriggers(style: String, scale: Float) {
         for controller in GCController.controllers() {
             guard let dualSense = controller.extendedGamepad as? GCDualSenseGamepad else { continue }
-            let left = dualSense.leftAdaptiveTrigger, right = dualSense.rightAdaptiveTrigger
+            let left = dualSense.leftTrigger, right = dualSense.rightTrigger
             switch style {
             case "carEngine", "carRide", "carBump", "carTurn", "carBrake":
-                left.setModeVibration(startPosition: 0.1, amplitude: min(1, 0.55 * scale), frequency: 28)
-                right.setModeFeedback(startPosition: 0.15, resistiveStrength: min(1, 0.65 * scale))
+                left.setModeVibrationWithStartPosition( 0.1, amplitude: min(1, 0.55 * scale), frequency: 28)
+                right.setModeFeedbackWithStartPosition( 0.15, resistiveStrength: min(1, 0.65 * scale))
             case "door", "wall", "hiddenNear", "portal":
-                left.setModeFeedback(startPosition: 0.2, resistiveStrength: min(1, 0.5 * scale))
-                right.setModeFeedback(startPosition: 0.2, resistiveStrength: min(1, 0.5 * scale))
+                left.setModeFeedbackWithStartPosition( 0.2, resistiveStrength: min(1, 0.5 * scale))
+                right.setModeFeedbackWithStartPosition( 0.2, resistiveStrength: min(1, 0.5 * scale))
             case "hug", "resurrection", "relief", "everlasting":
-                left.setModeFeedback(startPosition: 0.3, resistiveStrength: min(1, 0.25 * scale))
-                right.setModeFeedback(startPosition: 0.3, resistiveStrength: min(1, 0.25 * scale))
+                left.setModeFeedbackWithStartPosition( 0.3, resistiveStrength: min(1, 0.25 * scale))
+                right.setModeFeedbackWithStartPosition( 0.3, resistiveStrength: min(1, 0.25 * scale))
             case "pain", "catheter", "persecution", "finalTest":
-                left.setModeWeapon(startPosition: 0.25, endPosition: 0.75, resistiveStrength: min(1, 0.8 * scale))
-                right.setModeWeapon(startPosition: 0.25, endPosition: 0.75, resistiveStrength: min(1, 0.8 * scale))
+                left.setModeWeaponWithStartPosition( 0.25, endPosition: 0.75, resistiveStrength: min(1, 0.8 * scale))
+                right.setModeWeaponWithStartPosition( 0.25, endPosition: 0.75, resistiveStrength: min(1, 0.8 * scale))
             default:
                 left.setModeOff(); right.setModeOff()
             }
