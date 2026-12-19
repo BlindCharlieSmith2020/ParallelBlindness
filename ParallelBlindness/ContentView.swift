@@ -63,9 +63,11 @@ struct ContentView: View {
                         Button("Menu") { showingMenu = true }
                         Button("Chapters") { showingChapters = true }
                         Button("Voices") { showingVoices = true }
-                        Button("Settings") { showingSettings = true }
                     }
                     .buttonStyle(.bordered)
+                    Button("Settings — voices, sonar, music, haptics") { showingSettings = true }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityHint("Opens settings with per-character voice selections, sonar, music and haptics.")
 
                     Text(DualSenseHaptics.controllerDescription)
                         .font(.footnote)
@@ -332,6 +334,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Voice selections") {
+                    NavigationLink("Choose character voices") { VoiceStudioView() }
+                        .accessibilityHint("Per character installed voice picker, pitch, rate, volume and test. Saved on device.")
+                    Text("14 characters: Narrator, Charlie, Parallel Charlie, Aunty Treena, Uncle Basil, Michael, Kara, Saralee, Tatare, Chairman, Caretaker, Tash, District Nurse, Juniper.")
+                        .font(.footnote)
+                }
                 Section("Speech and descriptions") {
                     Toggle("Auto-speak scenes", isOn: $game.autoSpeak)
                     Picker("Description intensity", selection: $game.descriptionIntensity) {
