@@ -74,6 +74,8 @@ struct ContentView: View {
                     Text(DualSenseHaptics.controllerDescription)
                         .font(.footnote)
                     Text(NativeAudio.shared.musicStatus)
+                    Text("CC0 music and sounds, licence log in app files. No ducking by default; adjust volumes here.")
+                        .font(.footnote)
                         .font(.footnote)
                 }
                 .padding()
@@ -269,6 +271,8 @@ struct MenuView: View {
 struct VoiceStudioView: View {
     @ObservedObject private var studio = VoiceStudio.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var importingCharacter: String?
+    @State private var importStatus = "Import your own created narrator/character WAVs (for example from ToBe). We never clone voices; we only play your files."
 
     var body: some View {
         NavigationStack {
@@ -306,10 +310,35 @@ struct VoiceStudioView: View {
                             ), in: 0...1)
                         }
                         Button("Test \(character)") { studio.test(character) }
+                        Button("Import WAV voice for \(character)") { importingCharacter = character }
+                        Text("Imported: \(studio.importedVoiceFiles(character).isEmpty ? "none yet" : studio.importedVoiceFiles(character).joined(separator: ", "))")
+                            .font(.footnote)
                     }
                 }
             }
             .navigationTitle("Voice selections")
+            .safeAreaInset(edge: .bottom) {
+                Text(importStatus).font(.footnote).padding()
+            }
+            .fileImporter(
+                isPresented: Binding(
+                    get: { importingCharacter != nil },
+                    set: { if !$0 { importingCharacter = nil } }
+                ),
+                allowedContentTypes: [.item],
+                allowsMultipleSelection: false
+            ) { result in
+                guard let character = importingCharacter else { return }
+                importingCharacter = nil
+                switch result {
+                case .success(let urls):
+                    if let url = urls.first {
+                        importStatus = studio.importVoiceWAV(character: character, from: url)
+                    }
+                case .failure(let error):
+                    importStatus = "Error picking voice file: \(error.localizedDescription)"
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -421,6 +450,8 @@ struct SettingsView: View {
                             NativeAudio.shared.musicMuted = value
                         }
                     Text(NativeAudio.shared.musicStatus)
+                    Text("CC0 music and sounds, licence log in app files. No ducking by default; adjust volumes here.")
+                        .font(.footnote)
                 }
                 Section("Haptics") {
                     Text(DualSenseHaptics.controllerDescription)

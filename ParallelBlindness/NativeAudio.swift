@@ -14,6 +14,18 @@ final class NativeAudio {
     private var sonarGains: [String: AVAudioMixerNode] = [:]
     private var effectPlayers: [AVAudioPlayerNode] = []
     private var musicPlayer: AVAudioPlayer?
+    private var soundPlayers: [AVAudioPlayer] = []
+    var soundVolume: Float = 0.8
+
+    /// Play a bundled CC0 sound by name (see CC0-SOUNDS-LICENCE-LOG.md).
+    func playCC0(_ name: String, volume: Float = 1.0) {
+        guard let data = SoundData.data(name),
+              let player = try? AVAudioPlayer(data: data) else { return }
+        player.volume = soundVolume * volume
+        player.play()
+        soundPlayers.append(player)
+        if soundPlayers.count > 12 { soundPlayers.removeFirst() }
+    }
     private var currentMusic = ""
     var musicVolume: Float = 0.35 { didSet { musicPlayer?.volume = musicVolume } }
     var musicMuted = false { didSet { musicPlayer?.volume = musicMuted ? 0 : musicVolume } }
@@ -99,16 +111,7 @@ final class NativeAudio {
             player.pan = pan
             sonarPlayers[name] = player
             sonarGains[name] = mixer
-            if let url = importedSonarURL(name),
-               let file = try? AVAudioFile(forReading: url) {
-                player.scheduleFile(file, at: nil, completionHandler: nil)
-                // Re-schedule loop via buffer fallback length is file length;
-                // imported files loop by rescheduling in completion is
-                // complex, so schedule the generated buffer too after.
-                if let buf = toneBuffer(freq: freq, seconds: seconds, wobble: wobble, noiseMix: 0.25) {
-                    player.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
-                }
-            } else if let buf = toneBuffer(freq: freq, seconds: seconds, wobble: wobble, noiseMix: name == "land" ? 0.9 : 0.25) {
+            if let buf = toneBuffer(freq: freq, seconds: seconds, wobble: wobble, noiseMix: name == "land" ? 0.9 : 0.25) {
                 player.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
             }
             player.play()
@@ -158,6 +161,9 @@ final class NativeAudio {
         case "water": cfg = (520, 0.25, 0.35)
         default: cfg = (120, 0.15, 0.38)
         }
+        if surface == "carpet" { playCC0("footstep-carpet", volume: footstepVolume) }
+        if surface == "wood" || surface == "ramp boards" { playCC0(stepParity ? "footstep-wood" : "footstep-wood-2", volume: footstepVolume) }
+        if surface == "metal plate" { playCC0("metal-plate", volume: footstepVolume) }
         playTone(freq: cfg.0, seconds: cfg.1, gain: cfg.2 * footstepVolume, pan: pan)
         playTone(freq: cfg.0 * 2.7, seconds: cfg.1 * 0.7, gain: cfg.2 * 0.4 * footstepVolume, pan: pan, delay: 0.02)
     }
@@ -171,12 +177,15 @@ final class NativeAudio {
         case "glass": playTone(freq: 2400, seconds: 0.2, gain: 0.22)
         case "person": playTone(freq: 392, seconds: 0.18, gain: 0.3); playTone(freq: 523, seconds: 0.22, gain: 0.26, delay: 0.15)
         case "door":
+            playCC0("door-open")
+            playCC0("latch-keys", volume: 0.6)
             playTone(freq: 330, seconds: 0.14, gain: 0.3)
             playTone(freq: 880, seconds: 0.1, gain: 0.25, delay: 0.3)
         case "doorbeacon": playTone(freq: 1046, seconds: 0.12, gain: 0.14)
         case "object": playTone(freq: 880, seconds: 0.16, gain: 0.28); playTone(freq: 1318, seconds: 0.22, gain: 0.22, delay: 0.14)
         case "npc": playTone(freq: 659, seconds: 0.16, gain: 0.26); playTone(freq: 784, seconds: 0.22, gain: 0.22, delay: 0.15)
         case "event", "success":
+            playCC0("bell", volume: 0.6)
             playTone(freq: 523, seconds: 0.3, gain: 0.28)
             playTone(freq: 659, seconds: 0.3, gain: 0.25, delay: 0.18)
             playTone(freq: 784, seconds: 0.45, gain: 0.25, delay: 0.36)
@@ -193,7 +202,7 @@ final class NativeAudio {
         case "car": playTone(freq: 90, seconds: 0.8, gain: 0.3)
         case "bump-road": playTone(freq: 70, seconds: 0.25, gain: 0.5)
         case "swing": playTone(freq: 440, seconds: 0.6, gain: 0.18)
-        case "hug": playTone(freq: 349, seconds: 0.5, gain: 0.25); playTone(freq: 440, seconds: 0.6, gain: 0.2, delay: 0.2)
+        case "hug": playCC0("cloth-hug"); playTone(freq: 349, seconds: 0.5, gain: 0.25); playTone(freq: 440, seconds: 0.6, gain: 0.2, delay: 0.2)
         default: playTone(freq: 660, seconds: 0.15, gain: 0.25)
         }
     }

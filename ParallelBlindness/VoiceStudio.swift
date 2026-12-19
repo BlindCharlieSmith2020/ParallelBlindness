@@ -58,7 +58,66 @@ final class VoiceStudio: ObservableObject {
         }
     }
 
+    /// Charlie's own created voice files (e.g. from his ToBe voice app).
+    /// We never clone voices; we only play files Charlie imports.
+    /// Folder: Documents/voices/<Character>/  File named after the line
+    /// slug plays instead of TTS; test.wav plays for Test.
+    static func voiceFolder(_ character: String) -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("voices").appendingPathComponent(character)
+    }
+
+    static func slug(_ text: String) -> String {
+        let lowered = text.lowercased()
+        let kept = lowered.map { $0.isLetter || $0.isNumber ? $0 : "-" }
+        return String(kept).split(separator: "-").joined(separator: "-")
+    }
+
+    private var wavPlayer: AVAudioPlayer?
+
+    func playImportedWAV(character: String, text: String) -> Bool {
+        let folder = Self.voiceFolder(character)
+        let candidates = [Self.slug(text) + ".wav", Self.slug(text) + ".mp3", "test.wav", "test.mp3"]
+        for name in candidates {
+            let url = folder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path),
+               let player = try? AVAudioPlayer(contentsOf: url) {
+                wavPlayer = player
+                player.play()
+                return true
+            }
+        }
+        return false
+    }
+
+    func importedVoiceFiles(_ character: String) -> [String] {
+        let folder = Self.voiceFolder(character)
+        return ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
+    }
+
+    func importVoiceWAV(character: String, from url: URL) -> String {
+        let ext = url.pathExtension.lowercased()
+        guard ["wav", "mp3", "m4a", "aiff"].contains(ext) else {
+            return "Error: \(url.lastPathComponent) is not a WAV/MP3/M4A/AIFF voice file."
+        }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let folder = Self.voiceFolder(character)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let destination = folder.appendingPathComponent(url.lastPathComponent)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: url, to: destination)
+            return "Imported \(url.lastPathComponent) for \(character). Your created voice will play for matching lines and Test."
+        } catch {
+            return "Error importing voice: \(error.localizedDescription)"
+        }
+    }
+
     func speak(_ text: String, character: String) {
+        if playImportedWAV(character: character, text: text) { return }
         let key = Self.characters.contains(character) ? character : "Narrator"
         let setting = settings[key] ?? CharacterVoice()
         SpeechBridge.shared.speak(text: text, pitch: setting.pitch, rate: setting.rate,
