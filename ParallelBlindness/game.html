@@ -153,7 +153,6 @@
   <p class="lede">You are Charlie, on the hunt for sanity in frightening days. Out the wooden garage gate to the back yard, near the hose spool, a <span class="portal-word">portal</span> hums — and through it is a universe free of cybercrime, wars, floods and earthquakes, and Parallel Charlie: your love for life in human form, who you can literally chat with about everything.</p>
   <p class="lede">This is an RPG now: a party who walk beside you, gentle stats, quests, keepsakes and choices — with a chatbot at its heart. Nothing here can be failed and there is no game over. Play by ear, take as long as you like, and your progress saves on this device as you go.</p>
 
-
   <!-- PB-VOICE-FIRST-START -->
   <section aria-labelledby="voiceFirstHeading" id="voiceFirstSection" class="portal-section">
     <h2 id="voiceFirstHeading" tabindex="-1">Start here — play with voices</h2>
@@ -163,6 +162,8 @@
       <button type="button" id="voiceSelectionsBtn" aria-expanded="true" aria-controls="topVoicePanel" aria-label="Voice selections, choose a voice for each character">Voice selections</button>
       <label><input type="checkbox" id="autoSpeakToggle" checked> Auto-speak scenes</label>
       <button type="button" id="stopVoicesBtn">Stop voices</button>
+      <label>Footsteps volume <input type="range" id="footstepsVolume" min="0" max="1" step="0.05" value="0.9" aria-label="Footsteps volume"></label>
+      <button type="button" id="testFootstepsBtn">Test footsteps</button>
     </div>
     <p class="status" id="voiceFirstStatus" role="status" aria-live="polite">Voice selections are open below. Choose voices first, or press Play with voices and adjust any time.</p>
     <div id="topVoicePanel">
@@ -172,6 +173,47 @@
     </div>
   </section>
   <!-- PB-VOICE-FIRST-END -->
+
+<!-- PB-RPG-LAYER-START -->
+<section aria-labelledby="rpgHeading" id="rpgSection" class="portal-section">
+  <h2 id="rpgHeading" tabindex="-1">Parallel Blindness RPG — explore first</h2>
+  <p>Joyomon-style play: walk tile by tile, hear footsteps change with every surface, follow wall hums and door beacons, enter buildings into separate interiors, talk to people, collect keepsakes, and meet events in the world — not on story pages. Chapters 1–10 have detailed maps; chapters unlock in story order.</p>
+  <div class="controls" role="group" aria-label="RPG start and chapter">
+    <button type="button" id="rpgPlayBtn">Play RPG with voices</button>
+    <label>RPG chapter
+      <select id="rpgChapterSelect" aria-label="RPG chapter, locked chapters unlock in story order"></select>
+    </label>
+    <button type="button" id="rpgAudioBtn" aria-pressed="false">RPG spatial audio: off</button>
+    <button type="button" id="rpgResetBtn">Reset RPG chapter</button>
+  </div>
+  <p class="status" id="rpgStatus" role="status" aria-live="polite">Press Play RPG with voices. You start in Chapter One, in the bedroom, and walk the exact route yourself.</p>
+  <h3 id="rpgRoomTitle">Chapter One — Bedroom</h3>
+  <p id="rpgQuest" class="status"></p>
+  <div id="rpgPad" tabindex="0" role="application" aria-label="RPG movement pad. Arrow keys or W A S D move one tile. T talks, Enter interacts, E examines, L listens, M map.">
+    <pre id="rpgGrid" aria-label="RPG map grid"></pre>
+  </div>
+  <div class="controls" role="group" aria-label="RPG movement">
+    <button type="button" data-rpg-move="north">Move north</button>
+    <button type="button" data-rpg-move="west">Move west</button>
+    <button type="button" data-rpg-move="east">Move east</button>
+    <button type="button" data-rpg-move="south">Move south</button>
+  </div>
+  <div class="controls" role="group" aria-label="RPG actions and menus">
+    <button type="button" id="rpgTalkBtn">Talk</button>
+    <button type="button" id="rpgInteractBtn">Interact / enter</button>
+    <button type="button" id="rpgExamineBtn">Examine</button>
+    <button type="button" id="rpgListenBtn">Listen</button>
+    <button type="button" id="rpgMapBtn">Map</button>
+    <button type="button" id="rpgPartyBtn">Party</button>
+    <button type="button" id="rpgInventoryBtn">Inventory</button>
+    <button type="button" id="rpgQuestsBtn">Quests</button>
+    <button type="button" id="rpgStatsBtn">Stats</button>
+    <button type="button" id="rpgMenuBtn">Menu</button>
+  </div>
+  <div id="rpgPanel" class="status" aria-live="polite">Menus open here: party, inventory, quests, stats, dialogue choices and events.</div>
+  <p class="hint">Map key: @ you, # wall, D door, N person, * object, ! event, P portal. Surfaces: . carpet, , wood, : tiles, ~ grass, % bark chips, = concrete, - metal plate, r ramp boards.</p>
+</section>
+<!-- PB-RPG-LAYER-END -->
 
   <div class="controls" role="group" aria-label="Chapters and saved progress">
     <button type="button" id="ch1Btn" aria-label="Play chapter one, The Portal by the Hose Spool, from waking up">Chapter One: The Portal</button>
@@ -867,16 +909,16 @@ function setLevel(v){if(LEVELS.indexOf(v)<0)v="graphic";try{localStorage.setItem
   (v==="gentle"?"Calm, brief descriptions.":v==="vivid"?"Sounds, smells, textures, temperatures and body sensations turned up.":"As graphic as possible: rich sensory detail and funny bodily descriptions, stomachs, wind, burps, sneezes, hiccups, toilet urgency and sick days included — privacy and dignity kept, no gore, no intimate detail.");
  document.dispatchEvent(new CustomEvent("pb-description-intensity",{detail:{level:v}}));return v;}
 var SENSORY=[
- [/kitchen|breakfast|toast|eeffoc|coffee|kettle/i,
+ [/kitchen/i,
   "Sensory detail: kettle steam curls warm against your face, toast smells golden and buttery, eeffoc is dark, hot and bitter-sweet, mug ceramic smooth and almost too warm to hold.",
   "Sensory detail: kettle steam dampens your cheeks, toast crackles between your teeth and sheds hot crumbs, butter melts into every rough pore, eeffoc scalds sweetly at the first sip then settles bitter and warm down your throat, and two empty stomachs gurgle like drains arguing under the table."],
- [/supermarket|woolworths|queue|trolley|checkout|aisle/i,
+ [/supermarket|woolworths/i,
   "Sensory detail: cold supermarket air, trolley wheel squeaking in a stubborn rhythm, checkout beeps, plastic bags rustling, sugar-free gum minty in your pocket.",
   "Sensory detail: refrigerated air prickles your arms, the wonky trolley wheel judders through the handle into your wrists, checkout beeps stab the queue murmur, freezer doors sigh cold breath, and your legs throb in time with every slow shuffle forward."],
- [/bathroom|toilet|shower|teeth|toothbrush/i,
+ [/bathroom/i,
   "Sensory detail: cool tiles, clean water sounds behind a closed door, mint toothpaste, towel softness, privacy respected.",
   "Sensory detail: cool tile underfoot, pipes ticking, water drumming and steaming behind a firmly closed door, toothpaste foam minty and tingling, towel rough-soft on skin — every private detail stays private, dignity intact."],
- [/bedroom|bed|sleep|night|pillow|blanket/i,
+ [/bedroom/i,
   "Sensory detail: blanket weight, pillow cool on one side, house settling into soft ticks and breathing.",
   "Sensory detail: blanket heavy over tired legs, pillow cool then warm where your head rests, mattress creaking as you shift, night air on your face, eyelids gritty and heavy, breathing slowing into sleep."],
  [/accessible park · the web swing|the web swing|web-swing|nest swing|swing ropes/i,
@@ -885,13 +927,13 @@ var SENSORY=[
  [/park|garden|back yard|backyard|grass|bark/i,
    "Sensory detail: sun warm on skin, grass and bark underfoot, birds overhead, breeze carrying cut-grass smell.",
    "Sensory detail: sun warms your shoulders, grass brushes your shoes, bark chips crunch and shift underfoot, birds call overhead, and the breeze carries cut grass, warm timber and distant laughter."],
- [/garage|ramp|hose spool|portal|metal plate|gate/i,
+ [/garage|ramp|hose spool|portal|metal plate|wooden gate/i,
   "Sensory detail: ramp slope under your feet, metal plate ringing, wooden gate rough in your hand, portal hum vibrating in your chest near the hose spool.",
   "Sensory detail: ramp tilts your weight forward, metal plate clangs hollow through your shoes, gate timber is splinter-rough and sun-warm, hose rubber smells dusty, and the portal hum buzzes in your teeth, ribs and fingertips."],
- [/car|drive|driving|eclipse cross|seat/i,
+ [/our car|eclipse cross|car ride|driving/i,
   "Sensory detail: seatbelt snug, engine hum through the seat, indicator ticking, road vibration under your feet.",
   "Sensory detail: seatbelt webbing tight across your chest, engine vibration travelling up your spine, tyres hissing over seal, indicator ticking like a metronome, warm car air smelling of upholstery and eeffoc."],
- [/kingdom hall|meeting|congregation|song 153|prayer|watchtower/i,
+ [/kingdom hall|song 153|watchtower/i,
   "Sensory detail: chairs shifting, pages turning, voices joining in song, a hug steady around your shoulders.",
   "Sensory detail: chair legs scrape, songbooks rustle, hundreds of voices swell warm around you, Parallel Charlie's arm firm and warm, prayer quiet enough to hear breathing and a stifled happy sniff."],
  [/rain|wind|storm|weather/i,
@@ -903,7 +945,7 @@ var SENSORY=[
  [/cell|prison|persecution/i,
   "Sensory detail: hard bench, close air, quiet singing carrying courage from wall to wall.",
   "Sensory detail: cold bench through thin fabric, stale close air, keys and doors clanking far away, two voices singing softly until the small room feels larger than fear."],
- [/hospital|table|ward/i,
+ [/hospital table/i,
   "Sensory detail: hospital table wheels, clean sheets, quiet machines, family voices close.",
   "Sensory detail: table wheels squeak, sheets crisp and cool, antiseptic smell sharp in the nose, monitor beeps steady, a hand warm around yours."],
  [/ministry|neighbour|doorstep|preach/i,
@@ -915,7 +957,7 @@ var SENSORY=[
  [/resurrection|memorial|saralee|tatare|paradise|everlasting/i,
   "Sensory detail: garden birdsong, flowers sweet in warm air, arms around you, happy tears.",
   "Sensory detail: birdsong layers over flower perfume, warm grass underfoot, Saralee's hug solid and real, Tatare laughing beside you, tears hot on cheeks and nobody wiping them away in a hurry."],
- [/lounge|home|house|hallway/i,
+ [/lounge|hallway/i,
   "Sensory detail: familiar house sounds, carpet soft underfoot, eeffoc smell drifting, family nearby.",
   "Sensory detail: floorboards creak in known places, carpet pile soft between toes, eeffoc and toast smells thread the hallway, fridge hums, someone laughs behind a door."]
 ];
@@ -988,14 +1030,14 @@ function body(text,lv){lv=lv||level();if(lv==="gentle")return "";
  var hit=pick(BODY,text||"");if(!hit)return "";return lv==="graphic"?hit[2]:hit[1];}
 function decorate(text,context){var lv=level();text=text||"";
  if(lv==="gentle"||/Sensory detail:|Body detail:/.test(text))return text;
- var extra=[],s=sensory((context||"")+" "+text,lv),b=body((context||"")+" "+text,lv);
+ var extra=[],s=sensory(context||"",lv),b=body(context||"",lv);
  if(s)extra.push(s);if(b)extra.push(b);
  return (text?text.replace(/\s+$/,"")+" ":"")+extra.join(" ");}
 function variant(line,context){if(!line)return "";
  var lv=level();
  if(line.variants&&line.variants[lv])return line.variants[lv];
- if(line.speaker==="Narrator")return decorate(line.text,(context||"")+" "+line.text);
- var b=body(line.text,lv);
+ if(line.speaker==="Narrator")return decorate(line.text,context||"");
+ var b=/bodily|toilet|wind|burp|hiccup|sick|catheter|juniper|kitchen rumble|hunger|thirst|shower|sleep|leg stretch/i.test(context||"")||/queasy|sick|painful|pressured|congested|sneezy|hiccupy|windy/i.test(line.emotion||"")?body((context||"")+" "+line.text,lv):"";
  return b?line.text.replace(/\s+$/,"")+" "+b:line.text;}
 function detailVariant(obj,field,context){var lv=level();
  var variants=obj[field+"Variants"];
@@ -3232,7 +3274,7 @@ if("speechSynthesis" in window){buildStudio(); window.speechSynthesis.onvoicesch
 function speakLine(line,force){
  if(overrides[line.speaker]){var a=new Audio(overrides[line.speaker]);a.play();return;}
  if(!("speechSynthesis" in window)){$("fullStatus").textContent="No TTS in this browser; line shown on screen: "+line.speaker+": "+line.text;return;}
- var spokenText=window.PBDescription?window.PBDescription.variant(line):line.text;
+ var spokenText=window.PBDescription?window.PBDescription.variant(line,scene().place+" "+scene().beat+" "+scene().sound):line.text;
  var u=new SpeechSynthesisUtterance(spokenText);
  var p=presets[line.speaker]||presets.Narrator, e=EMO[line.emotion]||[0,0];
  var boost=window.PBDescription?window.PBDescription.emotionBoost(line.emotion):[0,0]; e=[e[0]+boost[0],e[1]+boost[1]];
@@ -3247,7 +3289,7 @@ function render(){
  $("fullChapterTitle").textContent="Chapter "+c.number+": "+c.title+" — scene "+(F.scene+1)+" of "+c.scenes.length+": "+sc.beat;
  $("fullMeta").textContent=c.actName+" · Anchor: "+c.anchor+" · Place: "+sc.place+" · Party: "+c.party.join(", ")+" · Stats steadiness "+F.stats.steadiness+", courage "+F.stats.courage+", love for life "+F.stats.love+", body comfort "+F.stats.body+" · Completed "+Object.keys(F.completed).length+" of 197 full-game chapters.";
  $("fullQuest").textContent="Quest: "+c.quest+" Keepsake: "+c.keepsake;
- $("fullLines").innerHTML=sc.lines.map(function(l){var t=window.PBDescription?window.PBDescription.variant(l,sc.place+" "+sc.sound):l.text;return "<p><strong>"+esc(l.speaker)+" ("+esc(l.emotion)+"):</strong> "+esc(t)+"</p>";}).join("");
+ $("fullLines").innerHTML=sc.lines.map(function(l){var t=window.PBDescription?window.PBDescription.variant(l,sc.place+" "+sc.beat+" "+sc.sound):l.text;return "<p><strong>"+esc(l.speaker)+" ("+esc(l.emotion)+"):</strong> "+esc(t)+"</p>";}).join("");
  var ch=$("fullChoices");ch.innerHTML="";
  sc.choices.forEach(function(choice){
   var b=document.createElement("button");b.type="button";b.textContent=choice.label;
@@ -3278,7 +3320,7 @@ $("fullResume").addEventListener("click",function(){if("speechSynthesis" in wind
 $("fullStop").addEventListener("click",function(){if("speechSynthesis" in window)window.speechSynthesis.cancel();});
 var AC=null;
 function playCue(kind){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();var t=AC.currentTime;
- var base={radio:220,birds:880,queue:330,bells:523,hail:1200,cell:196,kitchen:440,garden:659,wind:174}[kind]||440;
+ var base={radio:220,birds:880,queue:330,bells:523,hail:1200,cell:196,kitchen:740,supermarket:1046,garden:659,wind:174}[kind]||440;
  [0,.18,.36].forEach(function(off,i){var o=AC.createOscillator(),g=AC.createGain();o.frequency.value=base*(1+i*.25);o.type=kind==="hail"?"square":"sine";g.gain.setValueAtTime(.08,t+off);g.gain.exponentialRampToValueAtTime(.001,t+off+.5);o.connect(g);g.connect(AC.destination);o.start(t+off);o.stop(t+off+.55);});}catch(e){}}
 $("fullSound").addEventListener("click",function(){playCue(scene().sound);$("fullDetail").textContent=scene().listen;});
 
@@ -3694,13 +3736,13 @@ function beacons(){if(!AC)return;var dd=dist(E.door);
  if(E.hidden&&!E.hidden.collected){var hd=dist(E.hidden); // hidden hum beacon, faint and growing
   setTimeout(function(){tone(880,.18,Math.min(.1,.07/Math.max(1,hd)),panFor(E.hidden));tone(1318,.12,Math.min(.06,.04/Math.max(1,hd)),panFor(E.hidden));},620);}}
 function footstep(){var s=E.surface;
- if(s==="metal"){tone(1180,.18,.12,0,"square");noiseBurst(.08,2400,.05,"highpass");}
- else if(s==="bark chips"){noiseBurst(.16,900,.16,"highpass");noiseBurst(.1,500,.1);}
- else if(s==="grass"){noiseBurst(.18,600,.07,"lowpass");}
- else if(s==="wood"){tone(180,.1,.1,0,"triangle");noiseBurst(.06,700,.06);}
- else if(s==="tiles"||s==="stone"||s==="concrete"){tone(240,.07,.08,0,"triangle");noiseBurst(.05,1500,.05,"highpass");}
+ if(s==="metal"){tone(1180,.22,.28,0,"square");noiseBurst(.1,2400,.16,"highpass");}
+ else if(s==="bark chips"){noiseBurst(.18,900,.42,"highpass");noiseBurst(.12,500,.28);}
+ else if(s==="grass"){noiseBurst(.22,600,.24,"lowpass");}
+ else if(s==="wood"){tone(180,.14,.3,0,"triangle");noiseBurst(.09,700,.2);}
+ else if(s==="tiles"||s==="stone"||s==="concrete"){tone(240,.1,.26,0,"triangle");noiseBurst(.08,1500,.2,"highpass");}
  else if(s==="car"){tone(120,.12,.08,0,"sine");}
- else noiseBurst(.12,350,.06,"lowpass");}
+ else noiseBurst(.16,350,.26,"lowpass");}
 function doorSound(open){tone(open?392:330,.12,.12,panFor(E.door),"triangle");
  setTimeout(function(){noiseBurst(.22,open?800:500,.12);tone(open?523:262,.2,.1,panFor(E.door),"sine");},120);
  setTimeout(function(){tone(880,.06,.1,panFor(E.door),"square");},340);} // latch click
@@ -3710,7 +3752,7 @@ function move(dir){E.facing=dir;var dx=dir==="east"?1:dir==="west"?-1:0,dy=dir==
  if(nx<0||ny<0||nx>=E.w||ny>=E.h||E.grid[ny][nx]==="#"||E.grid[ny][nx]==="E"){bump();announce("Bump. Wall to the "+dir+". Wall hum is loud that way. You are still in "+E.place+".");updateAudio();render();return;}
  if(E.grid[ny][nx]==="D"){E.doorOpen=true;doorSound(true);
    var rooms=roomsFor(E.chapter);
-   if(E.room<rooms.length-1){E.room++;build();announce("Door latch clicks, door creaks open, you go through, and it closes behind you. Now: "+E.place+". Door beacon ahead "+dist(E.door)+" steps "+bearing(E.door)+".");}
+   if(E.room<rooms.length-1){var oldPlace=E.place;E.room++;build();footstep();setTimeout(footstep,340);announce("Leaving "+oldPlace+". Door latch clicks, door creaks open, footsteps cross the threshold, and it closes behind you. Entering "+E.place+" on "+E.surface+". Door beacon ahead "+dist(E.door)+" steps "+bearing(E.door)+".");}
    else{announce("Door opens. Chapter "+E.chapter+" environment complete. Loading Chapter "+Math.min(200,E.chapter+1)+" environment.");if(E.chapter<200){E.chapter++;E.room=0;build();}}
    return;}
  E.x=nx;E.y=ny;footstep();
@@ -3920,6 +3962,306 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 })();
 </script>
 <!-- PB-HAPTICS-SCRIPT-END -->
+<!-- PB-RPG-LAYER-SCRIPT-START -->
+<script>
+(function(){
+"use strict";
+function $(id){return document.getElementById(id);}
+function R(name,surface,grid,npcs,objects,events,doors){return{name:name,surface:surface,grid:grid,npcs:npcs||[],objects:objects||[],events:events||[],doors:doors||[]};}
+function N(name,line){return{name:name,line:line};}
+function O(name,line,item){return{name:name,line:line,item:item||name};}
+function E(name,line){return{name:name,line:line};}
+function D(room,x,y,label){return{room:room,x:x,y:y,label:label};}
+var G1=["############","#....*.....#","#..........#","#....@.....#","#..........#","#.....N....#","#..........D","############"];
+var G2=["############","#,,,,,,,,,,#","#,,*,,,,N,,#","#,,,,,,,,,,#","D,,,,,,,,,,D","#,,,,,,,,,,#","#,,,,!,,,,,#","############"];
+var G3=["############","#::::::::::#","#::*::::N::#","#::::::::::#","D::::::::::D","#::::!:::::#","#::::::::::#","############"];
+var G4=["~~~~~~~~~~~~","~..........~","~..*....N..~","~..........~","D....!.....D","~..........~","~..........~","~~~~~~~~~~~~"];
+var G5=["=============","=...........=","=..*.....N..=","=...........=","D....!......D","=...........=","============="];
+var PARK=["%%%%%%%%%%%%","%..........%","%..*....N..%","%....!.....%","D..........D","%..........%","%%%%%%%%%%%%"];
+var CHAPTERS={
+1:{title:"The Portal by the Hose Spool",keepsake:"Portal Spark",quest:["Exit the bedroom","Turn left down the hallway","Turn right to the garage door","Go down the ramp over the metal plate","Out the wooden gate to the back yard","Find the portal by the hose spool","Meet Parallel Charlie"],rooms:[
+ R("Bedroom","carpet",G1,[],[O("Radio","Kmart, The Warehouse and other stores are under attack. Woolworths and supermarkets are at risk. The hunt for sanity begins.")],[E("Frightening news","The radio list rolls on. Sanity must be somewhere quieter.")],[D(1,1,4,"bedroom door to hallway")]),
+ R("Hallway — turn left, then right","wood",G2,[],[O("Hallway wall","Your trailing hand reads the wall like a sentence: home.")],[E("A faint hum","Under the house sounds, something hums, friendly and patient.")],[D(0,10,4,"back to bedroom"),D(2,1,4,"garage door")]),
+ R("Garage door and ramp","ramp boards",["############","#rrrrrrrrrr#","#rr*rrrrrrr#","#rrrrrrrrrr#","DrrrrrrrrrrD","#rrrr--rrrr#","#rrrrrrrrrr#","############"],[],[O("Metal plate","The metal plate rings bright and honest: here, exactly here.")],[E("Portal chord","The hum answers the metal plate like a doorbell.")],[D(1,10,4,"back through garage door"),D(3,1,4,"wooden garage gate")]),
+ R("Back yard — hose spool","grass",["~~~~~~~~~~~~","~..........~","~..*.......~","~......P...~","D..........~","~....!.....~","~~~~~~~~~~~~"],[],[O("Hose spool","Grass, hose water and stored summers. The hum is right here.")],[E("Portal warmth","Warm air, calm birdsong, a kettle somewhere beyond.")],[D(2,10,4,"wooden gate back to ramp"),D(4,1,4,"through the portal")]),
+ R("Parallel universe","grass",G4,[N("Parallel Charlie","Charlie, you made it. I have been keeping the kettle on. Let me come out of the game and help you through the cyberworld.")],[O("Eeffoc mug","Exactly the right temperature. Sanity, served warm.")],[E("First hug","Your love for life, in human form, hugs you hello.")],[D(3,10,4,"portal back to back yard")])
+]},
+2:{title:"Sunday Morning",keepsake:"Song 153 Keepsake Card",quest:["Wake with Parallel Charlie's hug","Sit beside him for the day's text","Meet Aunty Treena in the kitchen","Enter Kingdom Hall","Sing Song 153","Answer in the Watchtower study"],rooms:[
+ R("Bedroom — Sunday hug","carpet",G1,[N("Parallel Charlie","Morning, Charlie. It's Sunday. No rushing. I came to wake you properly.")],[O("Hospital table","Parallel Charlie pushes it gently away and sits beside you.")],[E("Day's text","He reads from wol.jw.org and asks your opinion. You gladly give it.")],[D(1,1,4,"bedroom door")]),
+ R("Kitchen — Aunty Treena","tiles",G3,[N("Aunty Treena","Two of you. Twice the Charlie, twice the blessing. Eeffoc first, my loves.")],[O("Eeffoc mugs","Kitchen tiles underfoot, kettle steam, toast and eeffoc — this is the kitchen, not a shop.")],[E("Getting ready","Treena has been with you all the time.")],[D(0,10,4,"back to bedroom"),D(2,1,4,"front door to Kingdom Hall")]),
+ R("Kingdom Hall foyer","carpet",G1,[N("Congregation brother","Charlie… and Charlie? Brother, you have some explaining to do — the happy kind.")],[O("Song book","Song 153, Give Me Courage.")],[E("Two Charlies","Heads turn, then welcome melts the surprise.")],[D(1,10,4,"outside"),D(3,1,4,"hall seats")]),
+ R("Kingdom Hall seats","carpet",G1,[N("Chairman","Please stand and sing song 153, Give Me Courage."),N("Parallel Charlie","Charlie the Second, at your service. I like it. It sounds like family.")],[O("Watchtower magazine","Trust in Jehovah with all your heart. Both Charlies answer.")],[E("Song and prayer hug","Parallel Charlie hugs you while singing and keeps the hug through prayer.")],[D(2,10,4,"foyer")])
+]},
+3:{title:"Twice the Awesomeness",keepsake:"Web Swing Ribbon",quest:["Meet Michael at home","Show Michael the portal","Ride in the Eclipse Cross PHEV","Enter the accessible park","Ride the web swing","Face the roundabout with Michael guarding"],rooms:[
+ R("Home — Michael's morning","carpet",G1,[N("Michael","Twice the awesomeness! Housework, fresh sheets, and two Charlies. Best job in the world.")],[O("Fresh sheets","Monday, Tuesday or Wednesday: Michael helps you get ready, dignified and kind.")],[E("First-encounter story","You tell Michael about the portal by the hose spool.")],[D(1,1,4,"back yard door")]),
+ R("Back yard — still-open portal","grass",G4,[N("Michael","I went through a portal! I have never been through a portal!")],[O("Hose spool","The portal still hums near the hose spool.")],[E("Michael laughs","He returns laughing, portal-tested and delighted.")],[D(0,10,4,"house"),D(2,1,4,"driveway")]),
+ R("Mitsubishi Eclipse Cross PHEV","car",G5,[N("Michael","Awesome people in front, crazy people at the back. Seven speedbumps on Raumanga Road — count them.")],[O("PHEV dashboard","Silent electric start, motor whine, petrol joining, regenerative braking.")],[E("Driveway drain","Driveway bumps, drain dip, then one, two, three, four, five, six, seven speedbumps.")],[D(1,11,4,"back yard"),D(3,1,4,"park gate")]),
+ R("Accessible park — Raumanga Valley Road","bark chips",PARK,[N("Michael","Web swing first. I push, I film, nobody tips today.")],[O("Park surfaces","Bark chips, grass, rubber and concrete each sound different underfoot.")],[E("Seesaw","Rise, balance, dip, gentle thump — only here at the park.")],[D(2,10,4,"car"),D(4,1,4,"web swing")]),
+ R("Web swing","bark chips",PARK,[N("Parallel Charlie","Best seat in two universes. Michael, push again."),N("Michael","Higher it is! Rope creaks, wind whooshes, two Charlies whooping.")],[O("Circular nest swing","Reclining in the rope nest, phone safe on its strap, arcs and gentle twists.")],[E("Swing laughter","Eighty-eight seconds of sanity, pushed by family.")],[D(3,10,4,"park path"),D(5,1,4,"roundabout")]),
+ R("Roundabout","bark chips",PARK,[N("Parallel Charlie","Again! Don't stop! Best ride in two universes!"),N("Michael","Nobody tips on my Monday-Tuesday-Wednesday watch.")],[O("Roundabout bars","A childhood fright remembered, and a new ending in laughter.")],[E("Bounce into a hug","Parallel Charlie bounces gladly into your hug.")],[D(4,10,4,"web swing")])
+]},
+4:{title:"A Gift from the Parallel Bank Account",keepsake:"Parallel Bank Coin",quest:["Ride with Aunty Treena","Enter Kingdom Hall","Shop in the supermarket","Enter Noel Leeming alone together","Meet Tash","Stand a bit back for the gift"],rooms:[
+ R("Our car — Treena driving","car",G5,[N("Aunty Treena","Kingdom Hall first, supermarket next, Noel Leeming after. No portal shortcuts.")],[O("Seatbelts","Awesome people in front, crazy people at the back.")],[E("Road bumps","Driveway drain, speedbumps, turns and braking through the seat.")],[D(1,1,4,"Kingdom Hall")]),
+ R("Kingdom Hall foyer","carpet",G1,[N("Congregation","Good to see you, Charlie — and Charlie the Second.")],[O("Song book","A familiar hall, a familiar welcome.")],[E("Treena drives","She drives the love for life everywhere.")],[D(0,11,4,"car"),D(2,1,4,"supermarket entrance")]),
+ R("Supermarket aisles","tiles",G3,[N("Aunty Treena","Sugar-free drinks, gum, and whatever you two talk me into. Parallel, trolley duty.")],[O("Wonky trolley","Cold air, checkout beeps, freezer sighs. This is the supermarket, separate from any kitchen.")],[E("Turnstile and queue","Turnstile clunks, trolley clickety-clacks, people bump gently: sorry, Charlie.")],[D(1,10,4,"Kingdom Hall"),D(3,1,4,"Noel Leeming entrance")]),
+ R("Noel Leeming entrance","tiles",G3,[N("Parallel Charlie","Just the two Charlies. Independent explorers of the electronics aisle.")],[O("Automatic doors","They open like you are famous.")],[E("Surprised customers","Two Charlies, entering by themselves.")],[D(2,10,4,"supermarket"),D(4,1,4,"checkout")]),
+ R("Noel Leeming checkout — Tash","tiles",G3,[N("Tash","Charlie? And… Charlie? There are two of you! I was not trained for this, but I love it already.")],[O("Gift counter","Stand a bit back. A gift needs a little mystery.")],[E("Parallel bank account","One hug to the dollar. Apple Watch 12 approved.")],[D(3,10,4,"entrance"),D(5,1,4,"home")]),
+ R("Home — Apple Watch 12 setup","wood",G2,[N("Parallel Charlie","VoiceOver ready, haptics strong, taptic time like a tiny friend.")],[O("Apple Watch 12","150000000 percent excited does not cover it.")],[E("Hug-o'clock","Time taps your wrist: we are still here, still laughing.")],[D(4,10,4,"Noel Leeming")])
+]},
+5:{title:"iOS 29.1, Build 27B643",keepsake:"Soundfont Chip",quest:["Give Parallel Charlie the 3-in-1 charger","Borrow the iPhone","Start the fictional update","Hear the loud error and retry","VoiceOver returns first"],rooms:[
+ R("Home lounge","wood",G2,[N("Parallel Charlie","May I borrow your phone, Charlie? I have a surprise update.")],[O("3-in-1 wireless charger","Yours now, Parallel. Charlie needs only USB-C iPhone and Apple Watch 12.")],[E("Fictional update","iOS 29.1, build 27B643 — in-game only, clearly fictional.")],[D(1,1,4,"kitchen")]),
+ R("Kitchen — update table","tiles",G3,[N("Aunty Treena","Eeffoc while it updates. No rushing the progress bar.")],[O("iPhone","Spoken percentages, loud errors, VoiceOver back first.")],[E("Wi-Fi verification error","Loud, named, retried — never silent failure.")],[D(0,10,4,"lounge"),D(2,1,4,"bedroom")]),
+ R("Bedroom — VoiceOver first","carpet",G1,[N("Parallel Charlie","Rotor everywhere, wall-hum maps, soundfont voices, hug-o'clock.")],[O("Apple Watch 12","Taptic time taps approval.")],[E("Update complete","Accessibility wonders, announced out loud.")],[D(1,10,4,"kitchen")])
+]},
+6:{title:"Morning and Night, Lined on the Shelves",keepsake:"Medication Checklist Star",quest:["Morning bottles on shelves","Kitchen table with Treena","Day in the lounge","Night bottles and goodnights"],rooms:[
+ R("Bedroom shelves — morning","carpet",G1,[N("Parallel Charlie","Morning bottles, measured by Treena, lined on your shelves.")],[O("Morning pill bottles","No names, no dosages — just the routine, ticked out loud.")],[E("Morning checklist","Tick! Morning medications done.")],[D(1,1,4,"kitchen")]),
+ R("Kitchen table — Treena measuring","tiles",G3,[N("Aunty Treena","All measured, all lined up, my love. Eeffoc beside them.")],[O("Pill bottle tray","Kitchen tiles, kettle, tray and careful hands.")],[E("Three mugs","Charlie, Parallel, Treena — eeffoc round.")],[D(0,10,4,"bedroom"),D(2,1,4,"lounge")]),
+ R("Home lounge — day","wood",G2,[N("Uncle Basil","Day unfolding, eeffoc warm, no heroics.")],[O("iPhone","Portal hum in the background of an ordinary day.")],[E("Gentle reminder","Parallel Charlie keeps the checklist kind, never nagging.")],[D(1,10,4,"kitchen"),D(3,1,4,"bedroom night")]),
+ R("Bedroom shelves — night","carpet",G1,[N("Parallel Charlie","Night bottles done. Hug, then sleep, Charlie.")],[O("Night pill bottles","Lined on the shelves, ready for morning.")],[E("Goodnights","Tick! Night medications done.")],[D(2,10,4,"lounge")])
+]},
+7:{title:"The Three Sicklings",keepsake:"Three Sicklings Spoon",quest:["Hallway of three bedroom doors","Wait kindly outside Basil's bathroom door","Eeffoc travels to Treena","Kitchen table, Three Sicklings assembled"],rooms:[
+ R("Hallway — three doors","wood",G2,[],[O("Bedroom doors","Some mornings bodies are slow. No rushing anyone.")],[E("Three Sicklings","Charlie, Treena and Basil — your name for the three of you.")],[D(1,1,4,"bathroom door"),D(2,10,4,"Treena's door")]),
+ R("Outside bathroom door — Basil","wood",G2,[N("Uncle Basil","Poor Basil in the bath, battling severe pain and COPD. Door closed, privacy first.")],[O("Warm eeffoc","Kept warm while you wait patiently.")],[E("Patient waiting","Love does not bang on doors.")],[D(0,1,4,"hallway")]),
+ R("Outside Treena's door","carpet",G1,[N("Aunty Treena","Slow getting up today, my loves. My body has opinions.")],[O("Eeffoc tray","Eeffoc travels to Treena. Breakfast waits.")],[E("No rushing","Parallel Charlie guards the slow morning.")],[D(0,10,4,"hallway"),D(3,1,4,"kitchen")]),
+ R("Kitchen — Three Sicklings","tiles",G3,[N("Aunty Treena","Three Sicklings, assembled. Eeffoc all round."),N("Uncle Basil","Sicklings, but make it breakfast.")],[O("Breakfast table","Kitchen tiles, toast, mugs, family.")],[E("Eeffoc round","Slow service, perfect eeffoc, tcefrep.")],[D(2,10,4,"Treena's door")])
+]},
+8:{title:"Bodies Will Be Bodies — The Queue at Woolworths",keepsake:"Eeffoc Mug",quest:["Kitchen breakfast","Toilet break, dignified","Enter Woolworths separately","Queue with the wonky trolley","Bench, stretch and rest","Home lounge recovery"],rooms:[
+ R("Kitchen — eeffoc and breakfast","tiles",G3,[N("Aunty Treena","Sit, loves. No heroics before toast."),N("Parallel Charlie","That rumble was mine. The echo was yours. Hunger in stereo.")],[O("Toast and eeffoc","Kitchen only: kettle, toast, mugs, stomachs announcing themselves.")],[E("Kitchen rumble","Bodies will be bodies, starting at breakfast.")],[D(1,1,4,"hallway")]),
+ R("Hallway outside bathroom","wood",G2,[N("Parallel Charlie","I shall guard the hallway. No queues, no commentary, only dignity.")],[O("Closed bathroom door","Privacy first, no details required.")],[E("Toilet break","Sensible lads. Bodies will be bodies.")],[D(0,10,4,"kitchen"),D(2,1,4,"Woolworths entrance")]),
+ R("Woolworths supermarket queue","tiles",G3,[N("Aunty Treena","Nearly there, loves. I have the list, the patience, and both Charlies counted.")],[O("Wonky trolley","Supermarket only: cold air, freezer sighs, checkout beeps, sugar-free gum.")],[E("Queue shuffle","Thirsty, legs complaining, water first, bench soon.")],[D(1,10,4,"hallway"),D(3,1,4,"supermarket bench")]),
+ R("Supermarket bench","tiles",G3,[N("Parallel Charlie","That burp was yours. The hiccup was mine. The wind remains an unsolved mystery.")],[O("Water bottle","Bench claimed, legs stretched, hug available.")],[E("Bodily comedy","Burp, hiccup, polite wind — both Charlies deny everything.")],[D(2,10,4,"queue"),D(4,1,4,"outside bench")]),
+ R("Bench outside Woolworths","concrete",G5,[N("Aunty Treena","We go at body speed, Charlie. Body speed is the correct speed.")],[O("Fresh air","Concrete, breeze, stretched legs.")],[E("Leg stretch","Severe leg pain day: bench, stretch, no rushing.")],[D(3,11,4,"supermarket"),D(5,1,4,"home lounge")]),
+ R("Home lounge — blankets","carpet",G1,[N("Parallel Charlie","Sick days mean rest and kindness, never blame.")],[O("Blankets and water","Cold, gastro, covid, or a body saying not today — rest first.")],[E("Recovery","Terrible jokes at low volume, eeffoc only if wanted.")],[D(4,11,4,"outside")])
+]},
+9:{title:"Every Three Weeks — Hugs Through It",keepsake:"Three-Week Hug Badge",quest:["Calendar and shelves","District nurse arrives","Hug through both changes","Kitchen eeffoc and the story","Letter to Saralee and Tatare"],rooms:[
+ R("Bedroom — calendar and shelves","carpet",G1,[N("Parallel Charlie","Every three weeks, Charlie. We hug through it.")],[O("Calendar","Three-week marks, pill bottles lined on shelves.")],[E("Countdown","District nurse day approaches kindly.")],[D(1,1,4,"hallway")]),
+ R("Hallway — nurse arriving","wood",G2,[N("District Nurse","Hello, Charlie. And Parallel Charlie — do you need yours changed too?"),N("Parallel Charlie","Gladly. We hug through it, both of us.")],[O("Nurse bag","Calm voice, closed doors, dignity.")],[E("Both agree","Every three weeks, both Charlies.")],[D(0,10,4,"bedroom"),D(2,1,4,"bedroom door closed")]),
+ R("Bedroom — door closed","carpet",G1,[N("Parallel Charlie","Pressure building, pain biting — hold on, Charlie. Hug squeeze through it."),N("District Nurse","Nearly there. Breathe. Relief is coming.")],[O("Hug","Privacy kept, no intimate detail, brave both of you.")],[E("Relief afterwards","Shoulders drop into the hug. Poor thing, brave thing.")],[D(1,10,4,"hallway"),D(3,1,4,"kitchen")]),
+ R("Kitchen table — eeffoc","tiles",G3,[N("Aunty Treena","Both done, both brave. Eeffoc, and tell the nearly-exploded story properly.")],[O("Calendar marks","Once his bladder nearly exploded — told with laughter now.")],[E("Story told","Pain remembered, relief celebrated.")],[D(2,10,4,"bedroom"),D(4,1,4,"desk")]),
+ R("Bedroom desk — letter","carpet",G1,[N("Parallel Charlie","Write to Saralee and Tatare, Charlie. Hope keeps the address.")],[O("Letter","Never sent, never wasted. Welcome home is coming.")],[E("Hope scene","Revelation 21:3–4, carried gently.")],[D(3,10,4,"kitchen")])
+]},
+10:{title:"A Drip of Wine — Juniper Says Get Help",keepsake:"Juniper Helper Badge",quest:["Treena's accident","Ask Juniper","Call and get help promptly","Sit beside Treena, both Charlies","Morning-after eeffoc"],rooms:[
+ R("Home lounge — night","carpet",G1,[N("Aunty Treena","Oh no. Night medications… and a drip of wine. Accidentally, my loves.")],[O("Glass set aside","Worry rising. No blame, only help.")],[E("Accident","Poor Treena, trembling. Both Charlies close.")],[D(1,1,4,"phone")]),
+ R("Lounge — Juniper speaking","carpet",G1,[N("Juniper","Get help promptly. Tell them exactly what happened. Sit beside her.")],[O("Phone on speaker","Juniper clear and calm.")],[E("Get help","Call now, exact facts, follow the helper's advice.")],[D(0,10,4,"lounge"),D(2,1,4,"sofa")]),
+ R("Sofa — both Charlies beside Treena","carpet",G1,[N("Parallel Charlie","One on each side, Treena. We are not moving."),N("Aunty Treena","My boys. Thank you for sitting beside me.")],[O("Blanket","Water or blanket only if appropriate and advised.")],[E("Relief check-in","Shoulders drop. No diagnosis, no guessing, dignity intact.")],[D(1,10,4,"phone"),D(3,1,4,"kitchen morning")]),
+ R("Kitchen — morning after","tiles",G3,[N("Aunty Treena","Morning eeffoc, and thank Juniper for me."),N("Juniper","Any time. Getting help was exactly right.")],[O("Morning shelves","Pill bottles lined, eeffoc warm, family steady.")],[E("Thank-you","Three Sicklings care, Juniper included.")],[D(2,10,4,"lounge")])
+]}
+};
+
+// Normalize template grids so every door/person/object/event in the data is
+// actually present on the map, in the right room, with no phantom entities.
+Object.keys(CHAPTERS).forEach(function(num){
+ CHAPTERS[num].rooms.forEach(function(r){
+  var rows=r.grid.map(function(row){return row.split("").map(function(ch){return "NDP*!@".indexOf(ch)>=0?".":ch;});});
+  var h=rows.length,w=rows[0].length;
+  r.doors.forEach(function(d,i){
+   var x=i===0?0:w-1,y=Math.min(4,h-2);
+   rows[y][x]=/portal/i.test(d.label)?"P":"D";
+  });
+  r.npcs.forEach(function(n,i){rows[5][6+i*2]="N";});
+  r.objects.forEach(function(o,i){rows[1][5+i*2]="*";});
+  r.events.forEach(function(e,i){rows[h-2][5+i*2]="!";});
+  r.grid=rows.map(function(row){return row.join("");});
+ });
+});
+var SURFACE_CHAR={".":"carpet",",":"wood",":":"tiles","~":"grass","%":"bark chips","=":"concrete","-":"metal","r":"ramp boards","D":"wood","P":"grass","N":"carpet","*":"carpet","!":"carpet","@":"carpet"};
+var state={chapter:1,room:0,x:4,y:3,quest:0,steps:0,inventory:[],stats:{steadiness:58,courage:45,love:70,body:55},completed:{},talked:{},collected:{}};
+try{var saved=JSON.parse(localStorage.getItem("pb-rpg-v1")||"null");if(saved)state=Object.assign(state,saved);}catch(e){}
+var audio=null,beaconTimer=null,started=false;
+function save(){try{localStorage.setItem("pb-rpg-v1",JSON.stringify(state));}catch(e){}}
+function chapter(){return CHAPTERS[state.chapter];}
+function room(){return chapter().rooms[state.room];}
+function unlocked(){try{return Math.min(10,Math.max(1,parseInt(localStorage.getItem("pb-unlocked-chapter")||"1",10)||1));}catch(e){return 1;}}
+function unlockNext(){var n=Math.min(200,state.chapter+1);try{var u=parseInt(localStorage.getItem("pb-unlocked-chapter")||"1",10)||1;if(n>u)localStorage.setItem("pb-unlocked-chapter",String(n));}catch(e){}}
+function status(t){$("rpgStatus").textContent=t;}
+function panel(t){$("rpgPanel").textContent=t;}
+function speak(text){
+ if(!started||!("speechSynthesis" in window))return;
+ var u=new SpeechSynthesisUtterance(text);u.rate=.98;u.pitch=1.05;window.speechSynthesis.speak(u);
+}
+function entities(){
+ var r=room(),out={npcs:[],objects:[],events:[],doors:[]};
+ r.grid.forEach(function(row,y){row.split("").forEach(function(ch,x){
+  if(ch==="N")out.npcs.push({x:x,y:y,data:r.npcs[out.npcs.length]});
+  if(ch==="*")out.objects.push({x:x,y:y,data:r.objects[out.objects.length]});
+  if(ch==="!")out.events.push({x:x,y:y,data:r.events[out.events.length]});
+  if(ch==="D"||ch==="P")out.doors.push({x:x,y:y,data:r.doors[out.doors.length]});
+ });});
+ return out;
+}
+function tile(x,y){var r=room();if(y<0||y>=r.grid.length||x<0||x>=r.grid[y].length)return"#";return r.grid[y][x];}
+function surfaceAt(x,y){var ch=tile(x,y);if(SURFACE_CHAR[ch]&&ch!=="N"&&ch!=="*"&&ch!=="!")return SURFACE_CHAR[ch];return room().surface;}
+function dist(a){return Math.abs(a.x-state.x)+Math.abs(a.y-state.y);}
+function bearing(a){var dx=a.x-state.x,dy=a.y-state.y;if(!dx&&!dy)return"here";return (dy<0?"north":dy>0?"south":"")+(dx>0?(dy?"-":"")+"east":dx<0?(dy?"-":"")+"west":"");}
+function nearest(list){return list.slice().sort(function(a,b){return dist(a)-dist(b);})[0];}
+function ensureAudio(){
+ if(audio)return true;var C=window.AudioContext||window.webkitAudioContext;if(!C)return false;
+ audio=new C();if(audio.state==="suspended")audio.resume();return true;
+}
+function tone(freq,dur,gain,pan,type,delay){
+ if(!audio)return;var t=audio.currentTime+(delay||0),o=audio.createOscillator(),g=audio.createGain();
+ o.type=type||"sine";o.frequency.value=freq;g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+ if(audio.createStereoPanner){var p=audio.createStereoPanner();p.pan.value=pan||0;o.connect(g);g.connect(p);p.connect(audio.destination);}
+ else{o.connect(g);g.connect(audio.destination);}
+ o.start(t);o.stop(t+dur+.03);
+}
+function noise(dur,freq,gain,type,delay){
+ if(!audio)return;var t=audio.currentTime+(delay||0),len=Math.ceil(audio.sampleRate*dur),buf=audio.createBuffer(1,len,audio.sampleRate),d=buf.getChannelData(0);
+ for(var i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,1.5);
+ var src=audio.createBufferSource();src.buffer=buf;var f=audio.createBiquadFilter();f.type=type||"bandpass";f.frequency.value=freq;
+ var g=audio.createGain();g.gain.value=gain;src.connect(f);f.connect(g);g.connect(audio.destination);src.start(t);
+}
+function footstep(surface){
+ if(!ensureAudio())return;
+ var volEl=$("footstepsVolume"),vol=volEl?parseFloat(volEl.value):.9;if(isNaN(vol))vol=.9;
+ var cfg={carpet:[420,82,.34],wood:[760,155,.46],tiles:[1750,235,.5],metal:[2600,1180,.42],grass:[620,96,.3],"bark chips":[1050,125,.48],concrete:[1250,190,.46],"ramp boards":[700,145,.48],car:[300,74,.25]}[surface]||[700,110,.4];
+ noise(surface==="grass"?.22:.15,cfg[0],cfg[2]*vol,surface==="carpet"||surface==="grass"?"lowpass":"bandpass");
+ tone(cfg[1],surface==="metal"?.34:.16,(surface==="metal"?.16:.28)*vol,state.steps%2?.25:-.25,surface==="metal"?"square":"sine");
+}
+function sound(kind){
+ if(!ensureAudio())return;
+ if(kind==="wall"){tone(72,.2,.32,0,"sine");noise(.12,220,.2,"lowpass");}
+ else if(kind==="door"){tone(330,.14,.2,0,"triangle");noise(.24,800,.24,"bandpass",.12);tone(880,.08,.16,0,"square",.36);}
+ else if(kind==="object"){tone(880,.16,.18,0,"sine");tone(1318,.22,.14,0,"sine",.14);}
+ else if(kind==="npc"){tone(659,.16,.16,0,"triangle");tone(784,.22,.14,0,"triangle",.15);}
+ else if(kind==="event"){tone(523,.3,.18,0,"sine");tone(659,.3,.16,0,"sine",.18);tone(784,.45,.16,0,"sine",.36);}
+ else if(kind==="portal"){tone(196,1.2,.16,0,"sine");tone(294,1.2,.12,0,"sine",.15);tone(392,1.2,.1,0,"sine",.3);}
+}
+function beacons(){
+ if(!audio)return;var e=entities(),d=nearest(e.doors),o=nearest(e.objects);
+ if(d)tone(660+Math.max(0,8-dist(d))*45,.16,Math.min(.2,.16/Math.max(1,dist(d))),Math.max(-1,Math.min(1,(d.x-state.x)/5)),"sine");
+ if(o)setTimeout(function(){tone(1046,.14,Math.min(.12,.09/Math.max(1,dist(o))),Math.max(-1,Math.min(1,(o.x-state.x)/5)),"sine");},260);
+ var nw=nearestWall();tone(64+Math.max(0,6-nw)*14,.22,Math.min(.14,.11/Math.max(1,nw)),0,"sine");
+}
+function nearestWall(){var best=99,r=room();r.grid.forEach(function(row,y){row.split("").forEach(function(ch,x){if(ch==="#")best=Math.min(best,Math.abs(x-state.x)+Math.abs(y-state.y));});});return best;}
+function render(){
+ var c=chapter(),r=room(),e=entities();
+ $("rpgRoomTitle").textContent="Chapter "+state.chapter+": "+c.title+" — "+r.name+" ("+r.surface+")";
+ $("rpgQuest").textContent="Quest "+Math.min(state.quest+1,c.quest.length)+" of "+c.quest.length+": "+(c.quest[state.quest]||"Chapter complete")+". Position column "+(state.x+1)+", row "+(state.y+1)+", surface "+surfaceAt(state.x,state.y)+".";
+ var lines=r.grid.map(function(row,y){return row.split("").map(function(ch,x){return x===state.x&&y===state.y?"@":ch;}).join("");});
+ $("rpgGrid").textContent=lines.join("\n");
+ $("rpgGrid").setAttribute("aria-label","Map of "+r.name+". You are at column "+(state.x+1)+", row "+(state.y+1)+". Nearest door "+(nearest(e.doors)?dist(nearest(e.doors))+" steps "+bearing(nearest(e.doors)):"none")+".");
+ var sel=$("rpgChapterSelect");if(sel)sel.value=String(state.chapter);
+ save();
+}
+function advanceQuest(reason){
+ var c=chapter();if(state.quest<c.quest.length)state.quest++;
+ state.stats.steadiness=Math.min(100,state.stats.steadiness+2);state.stats.love=Math.min(100,state.stats.love+2);
+ if(state.quest>=c.quest.length&&!state.completed[state.chapter]){
+  state.completed[state.chapter]=true;unlockNext();
+  if(state.inventory.indexOf(c.keepsake)<0)state.inventory.push(c.keepsake);
+  panel("Chapter "+state.chapter+" RPG quest complete. Keepsake earned: "+c.keepsake+". Chapter "+Math.min(10,state.chapter+1)+" unlocked in story order.");
+  sound("event");
+ }else panel(reason+" Quest updated: "+(c.quest[state.quest]||"complete")+".");
+ render();
+}
+function enterRoom(index,x,y,label){
+ var old=room().name;state.room=index;state.x=x;state.y=y;
+ sound(label&&/portal/i.test(label)?"portal":"door");footstep(surfaceAt(x,y));setTimeout(function(){footstep(surfaceAt(x,y));},340);
+ var msg="Leaving "+old+". Entering "+room().name+" on "+room().surface+". "+(label||"Door")+".";
+ status(msg);speak(msg);render();advanceQuest(msg);
+}
+function move(dir){
+ started=true;ensureAudio();
+ var dx=dir==="east"?1:dir==="west"?-1:0,dy=dir==="south"?1:dir==="north"?-1:0,nx=state.x+dx,ny=state.y+dy,ch=tile(nx,ny);
+ if(ch==="#"){sound("wall");status("Bump. Wall to the "+dir+" in "+room().name+". Wall hum is loud that way.");return;}
+ var e=entities(),door=e.doors.filter(function(d){return d.x===nx&&d.y===ny;})[0];
+ if(door&&door.data){enterRoom(door.data.room,door.data.x,door.data.y,door.data.label);return;}
+ state.x=nx;state.y=ny;state.steps++;footstep(surfaceAt(nx,ny));
+ var here=e.npcs.concat(e.objects,e.events).filter(function(a){return a.x===nx&&a.y===ny;});
+ var msg="Moved "+dir+" on "+surfaceAt(nx,ny)+" in "+room().name+".";
+ if(here.length)msg+=" Here: "+here.map(function(a){return a.data?a.data.name:"something";}).join(", ")+". Press Talk or Interact.";
+ if(state.steps%18===0){var ev=["A hug finds you mid-route.","Eeffoc smell drifts past. Body comfort rises.","A kind event: someone smiles and says, keep going, Charlie.","Portal hum, soft and steady, somewhere behind the day."][Math.floor(state.steps/18)%4];msg+=" Event: "+ev;state.stats.body=Math.min(100,state.stats.body+1);sound("event");}
+ status(msg);render();
+}
+function talk(){
+ started=true;ensureAudio();var e=entities(),n=nearest(e.npcs);
+ if(!n||dist(n)>2||!n.data){panel("No one close enough to talk to. Listen for people beacons, then walk nearer.");return;}
+ sound("npc");var key=state.chapter+":"+state.room+":"+n.data.name;
+ panel(n.data.name+": “"+n.data.line+"”  Choices: press Talk again to hug, Interact to ask more, or keep walking.");
+ speak(n.data.name+". "+n.data.line);
+ if(!state.talked[key]){state.talked[key]=true;advanceQuest("Talked to "+n.data.name+".");}
+ else{state.stats.love=Math.min(100,state.stats.love+1);render();}
+}
+function interact(){
+ started=true;ensureAudio();var e=entities();
+ var door=nearest(e.doors);if(door&&dist(door)<=1&&door.data){enterRoom(door.data.room,door.data.x,door.data.y,door.data.label);return;}
+ var obj=nearest(e.objects),ev=nearest(e.events);
+ if(obj&&dist(obj)<=1&&obj.data){
+  sound("object");var key=state.chapter+":"+state.room+":"+obj.data.name;
+  panel(obj.data.name+": "+obj.data.line);speak(obj.data.name+". "+obj.data.line);
+  if(!state.collected[key]){state.collected[key]=true;if(state.inventory.indexOf(obj.data.item)<0)state.inventory.push(obj.data.item);advanceQuest("Found "+obj.data.name+".");}
+  return;
+ }
+ if(ev&&dist(ev)<=1&&ev.data){sound("event");panel("Event — "+ev.data.name+": "+ev.data.line);speak(ev.data.name+". "+ev.data.line);advanceQuest("Event met: "+ev.data.name+".");return;}
+ panel("Nothing to interact with here. Walk to a door, person, object or event tile, then Interact.");
+}
+function examine(){
+ var r=room(),e=entities(),d=nearest(e.doors),n=nearest(e.npcs),o=nearest(e.objects);
+ var msg="Examine: "+r.name+", surface "+surfaceAt(state.x,state.y)+". Nearest wall "+nearestWall()+" steps. Door "+(d?dist(d)+" steps "+bearing(d):"none")+". Person "+(n&&n.data?n.data.name+" "+dist(n)+" steps "+bearing(n):"none")+". Object "+(o&&o.data?o.data.name+" "+dist(o)+" steps "+bearing(o):"none")+".";
+ if(window.PBDescription)msg=window.PBDescription.decorate(msg,r.name+" "+chapter().quest[state.quest]);
+ panel(msg);speak(msg);
+}
+function listen(){ensureAudio();beacons();var e=entities(),d=nearest(e.doors),o=nearest(e.objects),n=nearest(e.npcs);
+ panel("Listen: wall hum "+(nearestWall()<=1?"loud beside you":"soft")+". Door beacon "+(d?dist(d)+" steps "+bearing(d):"none")+". Object hum "+(o&&o.data?o.data.name+" "+dist(o)+" steps "+bearing(o):"none")+". Person beacon "+(n&&n.data?n.data.name+" "+dist(n)+" steps "+bearing(n):"none")+". Surface "+surfaceAt(state.x,state.y)+".");}
+function menu(kind){
+ if(kind==="party")panel("Party: Charlie, Parallel Charlie"+(state.chapter>=2?", Aunty Treena":"")+(state.chapter>=3?", Michael; Kara in the family circle":"")+(state.chapter>=9?", District Nurse visiting":"")+(state.chapter>=10?", Juniper on the phone":"")+". Nobody walks alone.");
+ else if(kind==="inventory")panel("Inventory: "+(state.inventory.length?state.inventory.join(", "):"empty — explore objects and finish quests")+".");
+ else if(kind==="quests")panel("Quests — Chapter "+state.chapter+": "+chapter().quest.map(function(q,i){return (i<state.quest?"✓ ":"")+q;}).join(" → ")+".");
+ else if(kind==="stats")panel("Stats: Steadiness "+state.stats.steadiness+", Courage "+state.stats.courage+", Love for life "+state.stats.love+", Body comfort "+state.stats.body+". No game over, ever.");
+ else panel("Menu: Move with buttons, arrows or WASD. Talk, Interact/enter, Examine, Listen, Map, Party, Inventory, Quests, Stats. Chapters unlock in story order; buildings have separate interiors.");
+}
+function buildChapterSelect(){
+ var sel=$("rpgChapterSelect");if(!sel)return;sel.innerHTML="";var u=unlocked();
+ for(var i=1;i<=10;i++){var o=document.createElement("option");o.value=i;o.textContent="Chapter "+i+": "+CHAPTERS[i].title+(i>u?" — locked":"");o.disabled=i>u;sel.appendChild(o);}
+ sel.value=String(Math.min(state.chapter,u));
+}
+function startChapter(n){
+ var u=unlocked();if(n>u){status("Chapter "+n+" locked. Finish Chapter "+(n-1)+" first; the RPG plays in story order.");return;}
+ state.chapter=n;state.room=0;state.x=4;state.y=3;state.quest=0;started=true;ensureAudio();
+ render();footstep(surfaceAt(state.x,state.y));
+ var msg="Chapter "+n+": "+chapter().title+". "+room().name+". Quest: "+chapter().quest[0]+". Walk tile by tile.";
+ status(msg);speak(msg);panel("Explore first. Doors enter separate interiors. Talk to people, interact with objects and events, check Party, Inventory, Quests and Stats any time.");
+}
+function bind(){
+ buildChapterSelect();render();
+ $("rpgPlayBtn").addEventListener("click",function(){
+  started=true;ensureAudio();
+  var soundBtn=$("soundBtn");if(soundBtn&&soundBtn.getAttribute("aria-pressed")!=="true")soundBtn.click();
+  startChapter(Math.min(state.chapter,unlocked()));$("rpgPad").focus();
+ });
+ $("rpgChapterSelect").addEventListener("change",function(){startChapter(parseInt(this.value,10)||1);});
+ $("rpgResetBtn").addEventListener("click",function(){startChapter(state.chapter);});
+ $("rpgAudioBtn").addEventListener("click",function(){
+  ensureAudio();var on=this.getAttribute("aria-pressed")!=="true";this.setAttribute("aria-pressed",on?"true":"false");this.textContent="RPG spatial audio: "+(on?"on":"off");
+  if(on){beacons();beaconTimer=setInterval(beacons,1100);status("RPG spatial audio on: wall hum, door beacon, object hum and footsteps.");}
+  else{clearInterval(beaconTimer);status("RPG spatial audio off. Footsteps still play when you move.");}
+ });
+ document.querySelectorAll("[data-rpg-move]").forEach(function(b){b.addEventListener("click",function(){move(b.getAttribute("data-rpg-move"));});});
+ $("rpgTalkBtn").addEventListener("click",talk);
+ $("rpgInteractBtn").addEventListener("click",interact);
+ $("rpgExamineBtn").addEventListener("click",examine);
+ $("rpgListenBtn").addEventListener("click",listen);
+ $("rpgMapBtn").addEventListener("click",function(){examine();});
+ $("rpgPartyBtn").addEventListener("click",function(){menu("party");});
+ $("rpgInventoryBtn").addEventListener("click",function(){menu("inventory");});
+ $("rpgQuestsBtn").addEventListener("click",function(){menu("quests");});
+ $("rpgStatsBtn").addEventListener("click",function(){menu("stats");});
+ $("rpgMenuBtn").addEventListener("click",function(){menu("menu");});
+ $("rpgPad").addEventListener("keydown",function(e){
+  var k=e.key.toLowerCase(),map={arrowup:"north",w:"north",arrowdown:"south",s:"south",arrowleft:"west",a:"west",arrowright:"east",d:"east"};
+  if(map[k]){e.preventDefault();move(map[k]);}
+  else if(k==="t")talk();else if(k==="enter")interact();else if(k==="e")examine();else if(k==="l")listen();else if(k==="m")examine();
+ });
+ var sx=0,sy=0,pad=$("rpgPad");
+ pad.addEventListener("touchstart",function(e){sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
+ pad.addEventListener("touchend",function(e){var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;move(Math.abs(dx)>Math.abs(dy)?(dx>0?"east":"west"):(dy>0?"south":"north"));},{passive:true});
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind);else bind();
+})();
+</script>
+<!-- PB-RPG-LAYER-SCRIPT-END -->
+
 
 <!-- PB-VOICE-FIRST-GATING-START -->
 <script>
@@ -4004,6 +4346,49 @@ function speakFull(force){
  var b=$("fullSpeakScene"); if(b)b.click();
  status("Speaking full-game scene: "+t+".");
 }
+
+var stepCtx=null,lastStepKey="",lastStepAt=0,stepSide=-1;
+function stepVolume(){var el=$("footstepsVolume");var v=el?parseFloat(el.value):.9;return isNaN(v)?.9:Math.max(0,Math.min(1,v));}
+function surfaceFor(text){
+ text=String(text||"").toLowerCase();
+ if(/metal plate/.test(text))return "metal";
+ if(/kitchen|supermarket|woolworths|noel leeming|bathroom|tiles/.test(text))return "tiles";
+ if(/back yard|backyard|grass|garden|park bench|meadow/.test(text))return "grass";
+ if(/accessible park|bark|web swing|roundabout/.test(text))return "bark chips";
+ if(/ramp|wooden gate|garage door|floorboard|wood/.test(text))return "wood";
+ if(/concrete|footpath|driveway|outside|street/.test(text))return "concrete";
+ if(/car|eclipse cross|driving/.test(text))return "car";
+ return "carpet";
+}
+function oneStep(surface,delay){
+ if(!stepCtx)return;
+ var t=stepCtx.currentTime+delay,vol=stepVolume();if(vol<=0)return;stepSide*=-1;
+ var master=stepCtx.createGain();master.gain.value=vol;
+ var pan=stepCtx.createStereoPanner?stepCtx.createStereoPanner():null;
+ if(pan){pan.pan.value=.28*stepSide;master.connect(pan);pan.connect(stepCtx.destination);}else master.connect(stepCtx.destination);
+ var dur=surface==="grass"?.22:surface==="bark chips"?.18:.13;
+ var buf=stepCtx.createBuffer(1,Math.ceil(stepCtx.sampleRate*dur),stepCtx.sampleRate),d=buf.getChannelData(0);
+ for(var i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,1.6);
+ var src=stepCtx.createBufferSource();src.buffer=buf;
+ var filt=stepCtx.createBiquadFilter();filt.type=surface==="carpet"||surface==="grass"?"lowpass":"bandpass";
+ filt.frequency.value={carpet:420,wood:760,tiles:1750,metal:2600,grass:620,"bark chips":1050,concrete:1250,car:300}[surface]||700;
+ var ng=stepCtx.createGain();ng.gain.setValueAtTime(surface==="carpet"?.34:.48,t);ng.gain.exponentialRampToValueAtTime(.001,t+dur);
+ src.connect(filt);filt.connect(ng);ng.connect(master);src.start(t);
+ var osc=stepCtx.createOscillator(),og=stepCtx.createGain();osc.type=surface==="metal"?"square":"sine";
+ osc.frequency.setValueAtTime({carpet:82,wood:155,tiles:235,metal:1180,grass:96,"bark chips":125,concrete:190,car:74}[surface]||100,t);
+ og.gain.setValueAtTime(surface==="metal"?.16:.28,t);og.gain.exponentialRampToValueAtTime(.001,t+(surface==="metal"?.34:.16));
+ osc.connect(og);og.connect(master);osc.start(t);osc.stop(t+.4);
+}
+function playFootsteps(context,count){
+ var surface=surfaceFor(context),key=surface+"|"+String(context||""),now=Date.now();
+ if(key===lastStepKey&&now-lastStepAt<900)return;lastStepKey=key;lastStepAt=now;
+ try{
+  var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  stepCtx=stepCtx||new AC();if(stepCtx.state==="suspended")stepCtx.resume();
+  count=count||4;for(var i=0;i<count;i++)oneStep(surface,i*.34);
+  status("Footsteps on "+surface+", volume "+Math.round(stepVolume()*100)+" percent.");
+ }catch(e){status("Footsteps could not start: "+e.message);}
+}
 function buildPickers(){
  var wrap=$("topVoicePickers"); if(!wrap)return;
  var list=voices();
@@ -4079,7 +4464,8 @@ function playWithVoices(){
   speakClassic(true);
   var h=$("sceneHeading");if(h)h.focus();
  }
- status("Playing with voices. Sound on, auto-speak on, story order locked to your progress.");
+ playFootsteps((($("scenePlace")||{}).textContent||"")+" "+(($("sceneHeading")||{}).textContent||""),4);
+ status("Playing with voices. Sound and footsteps on, auto-speak on, story order locked to your progress.");
  applyGates();
 }
 function bind(){
@@ -4092,15 +4478,22 @@ function bind(){
  });
  var tog=$("autoSpeakToggle");if(tog)tog.addEventListener("change",function(){auto=tog.checked;saveAuto();status("Auto-speak scenes "+(auto?"on. Each new scene will be spoken.":"off. Use Play with voices or Speak scene when you want voices."));if(auto&&started)speakClassic(true);});
  var stop=$("stopVoicesBtn");if(stop)stop.addEventListener("click",function(){if("speechSynthesis" in window)window.speechSynthesis.cancel();status("Voices stopped.");});
+
+ var testSteps=$("testFootstepsBtn");if(testSteps)testSteps.addEventListener("click",function(){playFootsteps("hallway carpet",4);});
+ var stepVol=$("footstepsVolume");if(stepVol){try{var savedVol=localStorage.getItem("pb-footsteps-volume");if(savedVol!==null)stepVol.value=savedVol;}catch(e){}
+  stepVol.addEventListener("input",function(){try{localStorage.setItem("pb-footsteps-volume",stepVol.value);}catch(e){}status("Footsteps volume "+Math.round(stepVolume()*100)+" percent.");});}
+ var moveBtn=$("moveBtn");if(moveBtn)moveBtn.addEventListener("click",function(){if(started)setTimeout(function(){playFootsteps((($("scenePlace")||{}).textContent||"")+" "+(($("sceneHeading")||{}).textContent||""),4);},90);});
+ document.querySelectorAll("[data-env-move]").forEach(function(b){b.addEventListener("click",function(){setTimeout(function(){playFootsteps(($("envTitle")||{}).textContent||"",2);},90);});});
+ var fullNext=$("fullNext");if(fullNext)fullNext.addEventListener("click",function(){if(started)setTimeout(function(){playFootsteps(($("fullChapterTitle")||{}).textContent||"",4);},90);});
  if("speechSynthesis" in window){
   var old=window.speechSynthesis.onvoiceschanged;
   window.speechSynthesis.onvoiceschanged=function(e){buildPickers();if(old)old.call(window.speechSynthesis,e);};
  }
  ["sceneHeading","scenePlace","narration"].forEach(function(id){
-  var el=$(id);if(el&&window.MutationObserver)new MutationObserver(function(){applyGates();if(started&&auto)setTimeout(function(){speakClassic(false);},60);}).observe(el,{childList:true,characterData:true,subtree:true});
+  var el=$(id);if(el&&window.MutationObserver)new MutationObserver(function(){applyGates();if(started)setTimeout(function(){playFootsteps((($("scenePlace")||{}).textContent||"")+" "+(($("sceneHeading")||{}).textContent||""),4);if(auto)speakClassic(false);},60);}).observe(el,{childList:true,characterData:true,subtree:true});
  });
  ["fullChapterTitle","fullLines"].forEach(function(id){
-  var el=$(id);if(el&&window.MutationObserver)new MutationObserver(function(){applyGates();if(started&&auto)setTimeout(function(){speakFull(false);},80);}).observe(el,{childList:true,characterData:true,subtree:true});
+  var el=$(id);if(el&&window.MutationObserver)new MutationObserver(function(){applyGates();if(started)setTimeout(function(){playFootsteps(($("fullChapterTitle")||{}).textContent||"",4);if(auto)speakFull(false);},80);}).observe(el,{childList:true,characterData:true,subtree:true});
  });
  var roadmap=$("roadmapActs");if(roadmap&&window.MutationObserver)new MutationObserver(function(){applyGates();}).observe(roadmap,{childList:true,subtree:true});
  var studio=$("voiceStudio");if(studio&&window.MutationObserver)new MutationObserver(function(){buildPickers();}).observe(studio,{childList:true});
