@@ -3,177 +3,254 @@ import GameController
 import UIKit
 
 /// DualSense + iPad haptics for every Parallel Blindness interaction.
-/// Controller is optional: patterns play on a connected DualSense when
-/// available (left/right handles, triggers, adaptive-trigger resistance)
-/// and fall back to iPad/iPhone Core Haptics / UIKit feedback otherwise.
+/// Simplified for reliable compilation: one controller engine (handles
+/// locality, falling back to default), no adaptive-trigger API, no
+/// locality dictionary. Controller optional; iPad/iPhone Core Haptics
+/// and UIKit feedback are the fallback.
 enum DualSenseHaptics {
-    private struct Pulse { let delay: Double; let duration: Double; let intensity: Float; let sharpness: Float; let locality: GCHapticsLocality }
-    private static var engines: [String: CHHapticEngine] = [:]
+    private struct Pulse {
+        let delay: Double
+        let duration: Double
+        let intensity: Float
+        let sharpness: Float
+    }
+
+    private static var controllerEngine: CHHapticEngine?
     private static var deviceEngine: CHHapticEngine?
     private static var started = false
 
     static var controllerDescription: String {
-        guard let c = GCController.controllers().first(where: { $0.haptics != nil }) else { return "No controller connected; iPad haptics active." }
-        return "\(c.vendorName ?? "Controller") connected; DualSense haptics active."
+        let controllers = GCController.controllers()
+        for controller in controllers {
+            if controller.haptics != nil {
+                let name = controller.vendorName ?? "Controller"
+                return name + " connected; DualSense haptics active."
+            }
+        }
+        return "No controller connected; iPad haptics active."
     }
 
     static func start() {
-        guard !started else { return }; started = true
-        NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { _ in prepare() }
-        NotificationCenter.default.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { _ in engines.removeAll() }
+        if started { return }
+        started = true
         GCController.startWirelessControllerDiscovery(completionHandler: nil)
         prepare()
     }
 
     private static func prepare() {
-        for controller in GCController.controllers() {
-            guard let haptics = controller.haptics else { continue }
-            for locality in [GCHapticsLocality.leftHandle, .rightHandle, .leftTrigger, .rightTrigger, .default] where haptics.supportedLocalities.contains(locality) {
-                let key = "\(ObjectIdentifier(controller))-\(locality.rawValue)"
-                if engines[key] == nil, let engine = haptics.createEngine(withLocality: locality) {
-                    engine.isAutoShutdownEnabled = true
-                    try? engine.start()
-                    engines[key] = engine
+        if controllerEngine == nil {
+            for controller in GCController.controllers() {
+                if let haptics = controller.haptics {
+                    if let engine = haptics.createEngine(withLocality: GCHapticsLocality.handles) {
+                        controllerEngine = engine
+                    } else if let engine = haptics.createEngine(withLocality: GCHapticsLocality.default) {
+                        controllerEngine = engine
+                    }
+                    if controllerEngine != nil { break }
                 }
             }
+            if let engine = controllerEngine {
+                engine.isAutoShutdownEnabled = true
+                do { try engine.start() } catch { }
+            }
         }
-        if deviceEngine == nil, CHHapticEngine.capabilitiesForHardware().supportsHaptics {
-            deviceEngine = try? CHHapticEngine()
-            deviceEngine?.isAutoShutdownEnabled = true
-            try? deviceEngine?.start()
+        if deviceEngine == nil {
+            let capabilities = CHHapticEngine.capabilitiesForHardware()
+            if capabilities.supportsHaptics {
+                do {
+                    let engine = try CHHapticEngine()
+                    engine.isAutoShutdownEnabled = true
+                    try engine.start()
+                    deviceEngine = engine
+                } catch {
+                    deviceEngine = nil
+                }
+            }
         }
     }
 
     static func play(_ style: String, intensity scale: Double = 1.0) {
-        start(); prepare()
-        let s = Float(min(max(scale, 0.0), 1.5))
-        guard s > 0 else { return }
-        let pulses = pattern(style).map { Pulse(delay: $0.delay, duration: $0.duration, intensity: min(1, $0.intensity * s), sharpness: $0.sharpness, locality: $0.locality) }
-        adaptiveTriggers(style: style, scale: s)
-        var playedOnController = false
-        for controller in GCController.controllers() where controller.haptics != nil {
-            for locality in Set(pulses.map { $0.locality }) {
-                let key = "\(ObjectIdentifier(controller))-\(locality.rawValue)"
-                guard let engine = engines[key] else { continue }
-                let events = pulses.filter { $0.locality == locality }.map { pulse in
-                    CHHapticEvent(eventType: pulse.duration > 0.08 ? .hapticContinuous : .hapticTransient,
-                                  parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: pulse.intensity),
-                                               CHHapticEventParameter(parameterID: .hapticSharpness, value: pulse.sharpness)],
-                                  relativeTime: pulse.delay, duration: pulse.duration)
-                }
-                if let pattern = try? CHHapticPattern(events: events, parameters: []),
-                   let player = try? engine.makePlayer(with: pattern) {
-                    try? engine.start(); try? player.start(atTime: CHHapticTimeImmediate)
-                    playedOnController = true
-                }
-            }
+        start()
+        prepare()
+        var clamped = scale
+        if clamped < 0.0 { clamped = 0.0 }
+        if clamped > 1.5 { clamped = 1.5 }
+        if clamped == 0.0 { return }
+        let factor = Float(clamped)
+        var pulses: [Pulse] = []
+        for pulse in pattern(style) {
+            var value = pulse.intensity * factor
+            if value > 1.0 { value = 1.0 }
+            pulses.append(Pulse(delay: pulse.delay, duration: pulse.duration, intensity: value, sharpness: pulse.sharpness))
         }
-        // iPad/iPhone fallback (also a gentle layer when no controller).
-        if !playedOnController {
-            if let engine = deviceEngine {
-                let events = pulses.map { pulse in
-                    CHHapticEvent(eventType: pulse.duration > 0.08 ? .hapticContinuous : .hapticTransient,
-                                  parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: pulse.intensity),
-                                               CHHapticEventParameter(parameterID: .hapticSharpness, value: pulse.sharpness)],
-                                  relativeTime: pulse.delay, duration: pulse.duration)
-                }
-                if let pattern = try? CHHapticPattern(events: events, parameters: []),
-                   let player = try? engine.makePlayer(with: pattern) {
-                    try? engine.start(); try? player.start(atTime: CHHapticTimeImmediate); return
-                }
+        if let engine = controllerEngine {
+            if playPulses(pulses, on: engine) { return }
+        }
+        if let engine = deviceEngine {
+            if playPulses(pulses, on: engine) { return }
+        }
+        var peak: Float = 0.4
+        for pulse in pulses {
+            if pulse.intensity > peak { peak = pulse.intensity }
+        }
+        var feedbackStyle = UIImpactFeedbackGenerator.FeedbackStyle.light
+        if peak > 0.8 {
+            feedbackStyle = UIImpactFeedbackGenerator.FeedbackStyle.heavy
+        } else if peak > 0.5 {
+            feedbackStyle = UIImpactFeedbackGenerator.FeedbackStyle.medium
+        }
+        let generator = UIImpactFeedbackGenerator(style: feedbackStyle)
+        generator.impactOccurred(intensity: CGFloat(peak))
+    }
+
+    private static func playPulses(_ pulses: [Pulse], on engine: CHHapticEngine) -> Bool {
+        var events: [CHHapticEvent] = []
+        for pulse in pulses {
+            let intensityParameter = CHHapticEventParameter(parameterID: CHHapticEvent.ParameterID.hapticIntensity, value: pulse.intensity)
+            let sharpnessParameter = CHHapticEventParameter(parameterID: CHHapticEvent.ParameterID.hapticSharpness, value: pulse.sharpness)
+            var eventType = CHHapticEvent.EventType.hapticTransient
+            if pulse.duration > 0.08 {
+                eventType = CHHapticEvent.EventType.hapticContinuous
             }
-            let peak = pulses.map { $0.intensity }.max() ?? 0.4
-            UIImpactFeedbackGenerator(style: peak > 0.8 ? .heavy : peak > 0.5 ? .medium : .light).impactOccurred(intensity: CGFloat(min(1, peak)))
+            let event = CHHapticEvent(eventType: eventType,
+                                      parameters: [intensityParameter, sharpnessParameter],
+                                      relativeTime: pulse.delay,
+                                      duration: pulse.duration)
+            events.append(event)
+        }
+        do {
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try engine.start()
+            try player.start(atTime: CHHapticTimeImmediate)
+            return true
+        } catch {
+            return false
         }
     }
 
-    private static func adaptiveTriggers(style: String, scale: Float) {
-        for controller in GCController.controllers() {
-            guard let dualSense = controller.extendedGamepad as? GCDualSenseGamepad else { continue }
-            let left = dualSense.leftTrigger, right = dualSense.rightTrigger
-            switch style {
-            case "carEngine", "carRide", "carBump", "carTurn", "carBrake":
-                left.setModeVibrationWithStartPosition( 0.1, amplitude: min(1, 0.55 * scale), frequency: 28)
-                right.setModeFeedbackWithStartPosition( 0.15, resistiveStrength: min(1, 0.65 * scale))
-            case "door", "wall", "hiddenNear", "portal":
-                left.setModeFeedbackWithStartPosition( 0.2, resistiveStrength: min(1, 0.5 * scale))
-                right.setModeFeedbackWithStartPosition( 0.2, resistiveStrength: min(1, 0.5 * scale))
-            case "hug", "resurrection", "relief", "everlasting":
-                left.setModeFeedbackWithStartPosition( 0.3, resistiveStrength: min(1, 0.25 * scale))
-                right.setModeFeedbackWithStartPosition( 0.3, resistiveStrength: min(1, 0.25 * scale))
-            case "pain", "catheter", "persecution", "finalTest":
-                left.setModeWeaponWithStartPosition( 0.25, endPosition: 0.75, resistiveStrength: min(1, 0.8 * scale))
-                right.setModeWeaponWithStartPosition( 0.25, endPosition: 0.75, resistiveStrength: min(1, 0.8 * scale))
-            default:
-                left.setModeOff(); right.setModeOff()
-            }
-            if !["carEngine", "carRide"].contains(style) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { left.setModeOff(); right.setModeOff() }
-            }
-        }
+    private static func p(_ delay: Double, _ duration: Double, _ intensity: Float, _ sharpness: Float) -> Pulse {
+        return Pulse(delay: delay, duration: duration, intensity: intensity, sharpness: sharpness)
     }
 
-    private static func p(_ d: Double, _ dur: Double, _ i: Float, _ sh: Float, _ loc: GCHapticsLocality = .default) -> Pulse { Pulse(delay: d, duration: dur, intensity: i, sharpness: sh, locality: loc) }
-    private static func both(_ d: Double, _ dur: Double, _ i: Float, _ sh: Float) -> [Pulse] { [p(d, dur, i, sh, .leftHandle), p(d, dur, i, sh, .rightHandle)] }
+    private static func repeated(count: Int, spacing: Double, duration: Double, intensity: Float, sharpness: Float) -> [Pulse] {
+        var result: [Pulse] = []
+        var index = 0
+        while index < count {
+            result.append(p(Double(index) * spacing, duration, intensity, sharpness))
+            index += 1
+        }
+        return result
+    }
 
     private static func pattern(_ style: String) -> [Pulse] {
         switch style {
-        case "button", "light", "choice": return both(0, 0.05, 0.45, 0.7)
-        case "select", "medium": return both(0, 0.07, 0.65, 0.6) + both(0.09, 0.05, 0.4, 0.8)
-        case "success", "hiddenFound", "resurrection": return both(0, 0.12, 0.5, 0.4) + both(0.14, 0.18, 0.75, 0.5) + both(0.36, 0.3, 0.9, 0.35)
-        case "error", "warning", "wall": return both(0, 0.16, 0.95, 0.9) + both(0.2, 0.12, 0.7, 0.8)
-        case "door": return [p(0, 0.08, 0.7, 0.9, .leftHandle), p(0.12, 0.35, 0.45, 0.3, .rightHandle), p(0.52, 0.1, 0.8, 0.7, .leftHandle)]
-        case "hiddenNear": return (0..<4).flatMap { both(Double($0) * 0.16, 0.05, 0.3 + Float($0) * 0.15, 0.9) }
-        case "footstepCarpet": return both(0, 0.12, 0.28, 0.15)
-        case "footstepWood": return both(0, 0.07, 0.55, 0.65)
-        case "footstepMetal": return both(0, 0.06, 0.8, 1.0) + both(0.09, 0.12, 0.35, 0.9)
-        case "footstepGrass", "footstepBark": return both(0, 0.16, 0.35, 0.2) + both(0.1, 0.1, 0.25, 0.3)
-        case "footstepConcrete": return both(0, 0.06, 0.7, 0.85)
-        case "carEngine": return both(0, 2.8, 0.42, 0.25) + [p(0.4, 0.08, 0.55, 0.4, .leftHandle), p(1.2, 0.08, 0.5, 0.4, .rightHandle), p(2.0, 0.08, 0.55, 0.4, .leftHandle)]
-        case "carRide": return both(0, 6.0, 0.4, 0.22)
-            + both(0.8, 0.14, 0.85, 0.6) + both(1.7, 0.1, 0.65, 0.5)
-            + [p(2.5, 0.7, 0.6, 0.3, .leftHandle), p(2.7, 0.7, 0.35, 0.3, .rightHandle)]
-            + both(3.8, 0.18, 0.95, 0.7) + both(4.6, 0.12, 0.7, 0.55)
-            + [p(5.3, 0.6, 0.35, 0.3, .leftHandle), p(5.3, 0.6, 0.6, 0.3, .rightHandle)]
-        case "speedbump": return both(0, 0.22, 0.95, 0.45) + both(0.3, 0.18, 0.75, 0.4)
-        case "speedbumps7": return (0..<7).flatMap { i in both(Double(i) * 1.15, 0.24, 0.8 + Float(i) * 0.025, 0.45) + both(Double(i) * 1.15 + 0.34, 0.18, 0.65, 0.4) }
-        case "drivewayDrain": return both(0, 0.14, 0.85, 0.7) + both(0.2, 0.1, 0.55, 0.85) + both(0.42, 0.2, 0.9, 0.55) + both(0.75, 0.12, 0.5, 0.6)
-        case "surfaceRubber": return both(0, 0.28, 0.38, 0.12) + both(0.2, 0.2, 0.3, 0.1)
-        case "seesaw": return (0..<4).flatMap { i in [p(Double(i) * 1.0, 0.65, i % 2 == 0 ? 0.7 : 0.3, 0.25, .leftHandle), p(Double(i) * 1.0 + 0.35, 0.65, i % 2 == 0 ? 0.3 : 0.7, 0.25, .rightHandle)] } + both(4.1, 0.16, 0.85, 0.6)
-        case "phevStart": return both(0, 0.35, 0.18, 0.55) + both(0.45, 0.5, 0.28, 0.7)
-        case "motorWhine": return (0..<6).flatMap { both(Double($0) * 0.32, 0.28, 0.22 + Float($0) * 0.07, 0.9) }
-        case "petrolJoin": return both(0, 0.8, 0.35, 0.3) + both(0.55, 0.9, 0.65, 0.35) + both(1.2, 0.5, 0.5, 0.3)
-        case "chargingPlug": return both(0, 0.09, 0.85, 0.9) + both(0.18, 0.14, 0.65, 0.7) + both(0.45, 0.7, 0.3, 0.45)
-        case "regenBrake": return both(0, 1.1, 0.55, 0.65) + both(0.8, 0.7, 0.38, 0.55) + both(1.5, 0.18, 0.7, 0.6)
-        case "battery": return both(0, 0.4, 0.3, 0.5) + both(0.5, 0.4, 0.42, 0.55) + both(1.0, 0.55, 0.55, 0.6)
-        case "trafficLight": return both(0, 0.08, 0.6, 0.9) + both(0.25, 0.08, 0.6, 0.9) + both(0.5, 0.12, 0.8, 0.9)
-        case "crossingBeeps": return (0..<8).flatMap { both(Double($0) * 0.22, 0.07, 0.55, 0.95) }
-        case "bridgeJoints": return (0..<5).flatMap { i in both(Double(i) * 0.55, 0.12, 0.9, 0.65) + both(Double(i) * 0.55 + 0.18, 0.09, 0.6, 0.55) }
-        case "sharpSpeedbump": return both(0, 0.18, 1.0, 0.75) + both(0.28, 0.22, 0.9, 0.6) + both(0.6, 0.12, 0.55, 0.5)
-        case "turnstile": return [p(0, 0.35, 0.65, 0.5, .leftHandle), p(0.3, 0.35, 0.65, 0.5, .rightHandle), p(0.65, 0.12, 0.85, 0.7, .leftHandle)]
-        case "trolley": return (0..<6).flatMap { i in both(Double(i) * 0.34, 0.1, i % 3 == 2 ? 0.85 : 0.4, 0.7) }
-        case "floorCrack": return both(0, 0.07, 0.8, 0.9) + both(0.14, 0.1, 0.45, 0.7)
-        case "peopleBump": return both(0, 0.28, 0.55, 0.25) + both(0.35, 0.2, 0.35, 0.2)
-        case "queueCheckout": return both(0, 0.1, 0.45, 0.7) + both(0.35, 0.1, 0.5, 0.75) + both(0.7, 0.16, 0.75, 0.85)
-        case "catheterPressure": return both(0, 1.2, 0.55, 0.45) + both(0.9, 1.0, 0.75, 0.55)
-        case "catheterPain": return [p(0, 0.7, 0.85, 0.8, .leftHandle), p(0.45, 0.7, 0.85, 0.8, .rightHandle)] + both(1.25, 0.45, 0.95, 0.85)
-        case "hugSqueeze": return both(0, 1.0, 0.5, 0.15) + both(0.7, 1.1, 0.75, 0.12) + both(1.6, 0.9, 0.45, 0.1)
-        case "catheterRelief": return both(0, 0.9, 0.6, 0.25) + both(0.7, 1.1, 0.35, 0.15) + both(1.6, 0.8, 0.22, 0.1)
-        case "carBump": return both(0, 0.13, 1.0, 0.65) + both(0.2, 0.09, 0.6, 0.5)
-        case "carTurn": return [p(0, 0.8, 0.75, 0.3, .leftHandle), p(0.15, 0.8, 0.35, 0.3, .rightHandle)]
-        case "carBrake": return both(0, 0.7, 0.55, 0.45) + both(0.75, 0.16, 0.9, 0.7)
-        case "swing": return (0..<3).flatMap { i in [p(Double(i) * 0.9, 0.55, 0.35 + Float(i) * 0.15, 0.25, .leftHandle), p(Double(i) * 0.9 + 0.3, 0.55, 0.35 + Float(i) * 0.15, 0.25, .rightHandle)] }
-        case "roundabout": return (0..<6).map { i in p(Double(i) * 0.28, 0.22, 0.55, 0.35, i % 2 == 0 ? .leftHandle : .rightHandle) }
-        case "hug", "everlasting": return both(0, 0.9, 0.45, 0.15) + both(0.5, 0.9, 0.65, 0.12) + both(1.1, 0.7, 0.4, 0.1)
-        case "bodily": return both(0, 0.18, 0.6, 0.3) + both(0.25, 0.12, 0.45, 0.5) + both(0.45, 0.2, 0.55, 0.25)
-        case "sick": return both(0, 0.7, 0.35, 0.15) + both(0.8, 0.5, 0.28, 0.12)
-        case "catheter", "pain": return both(0, 0.5, 0.75, 0.75) + both(0.55, 0.35, 0.95, 0.85) + both(1.0, 0.25, 0.6, 0.6)
-        case "relief": return both(0, 0.8, 0.55, 0.2) + both(0.6, 0.9, 0.35, 0.12)
-        case "portal": return (0..<8).flatMap { both(Double($0) * 0.18, 0.16, 0.25 + Float($0) * 0.09, 0.55) }
-        case "news", "daniel", "persecution", "finalTest": return both(0, 0.25, 0.9, 0.8) + both(0.35, 0.25, 0.75, 0.7) + both(0.7, 0.45, 1.0, 0.85)
-        case "ministry", "meeting", "thousand": return both(0, 0.35, 0.35, 0.2) + both(0.45, 0.35, 0.45, 0.18)
-        case "shops", "park": return both(0, 0.09, 0.5, 0.6) + both(0.16, 0.09, 0.6, 0.55) + both(0.32, 0.14, 0.7, 0.5)
-        default: return both(0, 0.06, 0.5, 0.6)
+        case "button", "light", "choice":
+            return [p(0.0, 0.05, 0.45, 0.7)]
+        case "select", "medium":
+            return [p(0.0, 0.07, 0.65, 0.6), p(0.09, 0.05, 0.4, 0.8)]
+        case "success", "hiddenFound", "resurrection":
+            return [p(0.0, 0.12, 0.5, 0.4), p(0.14, 0.18, 0.75, 0.5), p(0.36, 0.3, 0.9, 0.35)]
+        case "error", "warning", "wall":
+            return [p(0.0, 0.16, 0.95, 0.9), p(0.2, 0.12, 0.7, 0.8)]
+        case "door":
+            return [p(0.0, 0.08, 0.7, 0.9), p(0.12, 0.35, 0.45, 0.3), p(0.52, 0.1, 0.8, 0.7)]
+        case "hiddenNear":
+            return repeated(count: 4, spacing: 0.16, duration: 0.05, intensity: 0.55, sharpness: 0.9)
+        case "footstepCarpet":
+            return [p(0.0, 0.12, 0.28, 0.15)]
+        case "footstepWood":
+            return [p(0.0, 0.07, 0.55, 0.65)]
+        case "footstepMetal":
+            return [p(0.0, 0.06, 0.8, 1.0), p(0.09, 0.12, 0.35, 0.9)]
+        case "footstepGrass", "footstepBark":
+            return [p(0.0, 0.16, 0.35, 0.2), p(0.1, 0.1, 0.25, 0.3)]
+        case "footstepConcrete":
+            return [p(0.0, 0.06, 0.7, 0.85)]
+        case "carEngine":
+            return [p(0.0, 2.8, 0.42, 0.25), p(0.4, 0.08, 0.55, 0.4), p(1.2, 0.08, 0.5, 0.4), p(2.0, 0.08, 0.55, 0.4)]
+        case "carRide":
+            return [p(0.0, 6.0, 0.4, 0.22), p(0.8, 0.14, 0.85, 0.6), p(1.7, 0.1, 0.65, 0.5),
+                    p(2.5, 0.7, 0.6, 0.3), p(3.8, 0.18, 0.95, 0.7), p(4.6, 0.12, 0.7, 0.55),
+                    p(5.3, 0.6, 0.6, 0.3)]
+        case "speedbump":
+            return [p(0.0, 0.22, 0.95, 0.45), p(0.3, 0.18, 0.75, 0.4)]
+        case "speedbumps7":
+            var result: [Pulse] = []
+            var index = 0
+            while index < 7 {
+                let base = Double(index) * 1.15
+                result.append(p(base, 0.24, 0.85, 0.45))
+                result.append(p(base + 0.34, 0.18, 0.65, 0.4))
+                index += 1
+            }
+            return result
+        case "drivewayDrain":
+            return [p(0.0, 0.14, 0.85, 0.7), p(0.2, 0.1, 0.55, 0.85), p(0.42, 0.2, 0.9, 0.55), p(0.75, 0.12, 0.5, 0.6)]
+        case "surfaceRubber":
+            return [p(0.0, 0.28, 0.38, 0.12), p(0.2, 0.2, 0.3, 0.1)]
+        case "seesaw", "swing":
+            return repeated(count: 4, spacing: 0.9, duration: 0.55, intensity: 0.5, sharpness: 0.25)
+        case "phevStart":
+            return [p(0.0, 0.35, 0.18, 0.55), p(0.45, 0.5, 0.28, 0.7)]
+        case "motorWhine":
+            return repeated(count: 6, spacing: 0.32, duration: 0.28, intensity: 0.4, sharpness: 0.9)
+        case "petrolJoin":
+            return [p(0.0, 0.8, 0.35, 0.3), p(0.55, 0.9, 0.65, 0.35), p(1.2, 0.5, 0.5, 0.3)]
+        case "chargingPlug":
+            return [p(0.0, 0.09, 0.85, 0.9), p(0.18, 0.14, 0.65, 0.7), p(0.45, 0.7, 0.3, 0.45)]
+        case "regenBrake":
+            return [p(0.0, 1.1, 0.55, 0.65), p(0.8, 0.7, 0.38, 0.55), p(1.5, 0.18, 0.7, 0.6)]
+        case "battery":
+            return [p(0.0, 0.4, 0.3, 0.5), p(0.5, 0.4, 0.42, 0.55), p(1.0, 0.55, 0.55, 0.6)]
+        case "trafficLight":
+            return [p(0.0, 0.08, 0.6, 0.9), p(0.25, 0.08, 0.6, 0.9), p(0.5, 0.12, 0.8, 0.9)]
+        case "crossingBeeps":
+            return repeated(count: 8, spacing: 0.22, duration: 0.07, intensity: 0.55, sharpness: 0.95)
+        case "bridgeJoints":
+            return repeated(count: 5, spacing: 0.55, duration: 0.12, intensity: 0.9, sharpness: 0.65)
+        case "sharpSpeedbump":
+            return [p(0.0, 0.18, 1.0, 0.75), p(0.28, 0.22, 0.9, 0.6), p(0.6, 0.12, 0.55, 0.5)]
+        case "turnstile":
+            return [p(0.0, 0.35, 0.65, 0.5), p(0.3, 0.35, 0.65, 0.5), p(0.65, 0.12, 0.85, 0.7)]
+        case "trolley":
+            return repeated(count: 6, spacing: 0.34, duration: 0.1, intensity: 0.55, sharpness: 0.7)
+        case "floorCrack":
+            return [p(0.0, 0.07, 0.8, 0.9), p(0.14, 0.1, 0.45, 0.7)]
+        case "peopleBump":
+            return [p(0.0, 0.28, 0.55, 0.25), p(0.35, 0.2, 0.35, 0.2)]
+        case "queueCheckout":
+            return [p(0.0, 0.1, 0.45, 0.7), p(0.35, 0.1, 0.5, 0.75), p(0.7, 0.16, 0.75, 0.85)]
+        case "catheterPressure":
+            return [p(0.0, 1.2, 0.55, 0.45), p(0.9, 1.0, 0.75, 0.55)]
+        case "catheterPain", "catheter", "pain":
+            return [p(0.0, 0.7, 0.85, 0.8), p(0.45, 0.7, 0.85, 0.8), p(1.25, 0.45, 0.95, 0.85)]
+        case "hugSqueeze", "hug", "everlasting":
+            return [p(0.0, 1.0, 0.5, 0.15), p(0.7, 1.1, 0.75, 0.12), p(1.6, 0.9, 0.45, 0.1)]
+        case "catheterRelief", "relief":
+            return [p(0.0, 0.9, 0.6, 0.25), p(0.7, 1.1, 0.35, 0.15), p(1.6, 0.8, 0.22, 0.1)]
+        case "carBump":
+            return [p(0.0, 0.13, 1.0, 0.65), p(0.2, 0.09, 0.6, 0.5)]
+        case "carTurn":
+            return [p(0.0, 0.8, 0.75, 0.3), p(0.15, 0.8, 0.35, 0.3)]
+        case "carBrake":
+            return [p(0.0, 0.7, 0.55, 0.45), p(0.75, 0.16, 0.9, 0.7)]
+        case "roundabout":
+            return repeated(count: 6, spacing: 0.28, duration: 0.22, intensity: 0.55, sharpness: 0.35)
+        case "bodily":
+            return [p(0.0, 0.18, 0.6, 0.3), p(0.25, 0.12, 0.45, 0.5), p(0.45, 0.2, 0.55, 0.25)]
+        case "sick":
+            return [p(0.0, 0.7, 0.35, 0.15), p(0.8, 0.5, 0.28, 0.12)]
+        case "portal":
+            return repeated(count: 8, spacing: 0.18, duration: 0.16, intensity: 0.55, sharpness: 0.55)
+        case "news", "daniel", "persecution", "finalTest":
+            return [p(0.0, 0.25, 0.9, 0.8), p(0.35, 0.25, 0.75, 0.7), p(0.7, 0.45, 1.0, 0.85)]
+        case "ministry", "meeting", "thousand":
+            return [p(0.0, 0.35, 0.35, 0.2), p(0.45, 0.35, 0.45, 0.18)]
+        case "shops", "park":
+            return [p(0.0, 0.09, 0.5, 0.6), p(0.16, 0.09, 0.6, 0.55), p(0.32, 0.14, 0.7, 0.5)]
+        default:
+            return [p(0.0, 0.06, 0.5, 0.6)]
         }
     }
 }
