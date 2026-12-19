@@ -146,6 +146,15 @@ enum DualSenseHaptics {
         case "chargingPlug": return both(0, 0.09, 0.85, 0.9) + both(0.18, 0.14, 0.65, 0.7) + both(0.45, 0.7, 0.3, 0.45)
         case "regenBrake": return both(0, 1.1, 0.55, 0.65) + both(0.8, 0.7, 0.38, 0.55) + both(1.5, 0.18, 0.7, 0.6)
         case "battery": return both(0, 0.4, 0.3, 0.5) + both(0.5, 0.4, 0.42, 0.55) + both(1.0, 0.55, 0.55, 0.6)
+        case "trafficLight": return both(0, 0.08, 0.6, 0.9) + both(0.25, 0.08, 0.6, 0.9) + both(0.5, 0.12, 0.8, 0.9)
+        case "crossingBeeps": return (0..<8).flatMap { both(Double($0) * 0.22, 0.07, 0.55, 0.95) }
+        case "bridgeJoints": return (0..<5).flatMap { i in both(Double(i) * 0.55, 0.12, 0.9, 0.65) + both(Double(i) * 0.55 + 0.18, 0.09, 0.6, 0.55) }
+        case "sharpSpeedbump": return both(0, 0.18, 1.0, 0.75) + both(0.28, 0.22, 0.9, 0.6) + both(0.6, 0.12, 0.55, 0.5)
+        case "turnstile": return [p(0, 0.35, 0.65, 0.5, .leftHandle), p(0.3, 0.35, 0.65, 0.5, .rightHandle), p(0.65, 0.12, 0.85, 0.7, .leftHandle)]
+        case "trolley": return (0..<6).flatMap { i in both(Double(i) * 0.34, 0.1, i % 3 == 2 ? 0.85 : 0.4, 0.7) }
+        case "floorCrack": return both(0, 0.07, 0.8, 0.9) + both(0.14, 0.1, 0.45, 0.7)
+        case "peopleBump": return both(0, 0.28, 0.55, 0.25) + both(0.35, 0.2, 0.35, 0.2)
+        case "queueCheckout": return both(0, 0.1, 0.45, 0.7) + both(0.35, 0.1, 0.5, 0.75) + both(0.7, 0.16, 0.75, 0.85)
         case "carBump": return both(0, 0.13, 1.0, 0.65) + both(0.2, 0.09, 0.6, 0.5)
         case "carTurn": return [p(0, 0.8, 0.75, 0.3, .leftHandle), p(0.15, 0.8, 0.35, 0.3, .rightHandle)]
         case "carBrake": return both(0, 0.7, 0.55, 0.45) + both(0.75, 0.16, 0.9, 0.7)
