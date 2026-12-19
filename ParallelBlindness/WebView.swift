@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import WebKit
 
@@ -65,7 +66,7 @@ struct GameWebView: UIViewRepresentable {
                 let pitch = (body["pitch"] as? NSNumber)?.doubleValue ?? 1.0
                 let rate = (body["rate"] as? NSNumber)?.doubleValue ?? 1.0
                 let volume = (body["volume"] as? NSNumber)?.doubleValue ?? 1.0
-                let voice = body["voice"] as? String
+                let voice = (body["voiceURI"] as? String) ?? (body["voice"] as? String)
                 SpeechBridge.shared.speak(text: text, pitch: pitch, rate: rate,
                                           volume: volume, voiceName: voice)
             case "stopSpeech":
@@ -84,7 +85,29 @@ struct GameWebView: UIViewRepresentable {
 
     /// Forwards the game's Web Speech calls to native AVSpeechSynthesizer
     /// and adds a light haptic tick to button presses.
-    static let bridgeScript = """
+    static var bridgeScript: String {
+        let preferred = ["en-NZ", "en-AU", "en-GB", "en-IE", "en-US", "en-ZA", "en-IN"]
+        let voices = AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix("en") }
+            .sorted {
+                let left = preferred.firstIndex(of: $0.language) ?? preferred.count
+                let right = preferred.firstIndex(of: $1.language) ?? preferred.count
+                if left != right { return left < right }
+                if $0.language != $1.language { return $0.language < $1.language }
+                return $0.name < $1.name
+            }
+            .map {
+                [
+                    "name": $0.name,
+                    "lang": $0.language,
+                    "voiceURI": $0.identifier,
+                    "default": $0.language == "en-NZ",
+                    "localService": true
+                ] as [String: Any]
+            }
+        let voiceData = (try? JSONSerialization.data(withJSONObject: voices)) ?? Data("[]".utf8)
+        let voiceJSON = String(data: voiceData, encoding: .utf8) ?? "[]"
+        return """
     (function () {
       function post(payload) {
         try { window.webkit.messageHandlers.parallelNative.postMessage(payload); } catch (e) {}
@@ -104,7 +127,8 @@ struct GameWebView: UIViewRepresentable {
             pitch: utterance && utterance.pitch ? utterance.pitch : 1,
             rate: utterance && utterance.rate ? utterance.rate : 1,
             volume: utterance && utterance.volume != null ? utterance.volume : 1,
-            voice: utterance && utterance.voice ? String(utterance.voice.name || '') : ''
+            voice: utterance && utterance.voice ? String(utterance.voice.name || '') : '',
+            voiceURI: utterance && utterance.voice ? String(utterance.voice.voiceURI || utterance.voice.name || '') : ''
           });
           if (utterance && utterance.onend) {
             var words = utterance.text ? utterance.text.split(/\\s+/).length : 1;
@@ -116,11 +140,7 @@ struct GameWebView: UIViewRepresentable {
         synth.pause = function () { post({type: 'pauseSpeech'}); };
         synth.resume = function () { post({type: 'resumeSpeech'}); };
         synth.getVoices = function () {
-          return [
-            {name: 'Native Narrator', lang: 'en-NZ', voiceURI: 'native-narrator', 'default': true, localService: true},
-            {name: 'Native Charlie', lang: 'en-NZ', voiceURI: 'native-charlie', 'default': false, localService: true},
-            {name: 'Native Parallel Charlie', lang: 'en-NZ', voiceURI: 'native-parallel', 'default': false, localService: true}
-          ];
+          return \(voiceJSON);
         };
       }
       document.addEventListener('click', function (event) {
@@ -135,4 +155,5 @@ struct GameWebView: UIViewRepresentable {
       }, true);
     })();
     """
+    }
 }

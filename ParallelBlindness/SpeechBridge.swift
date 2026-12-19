@@ -32,7 +32,9 @@ final class SpeechBridge: NSObject, ObservableObject {
                                    Double(AVSpeechUtteranceMaximumSpeechRate)))
         utterance.volume = Float(min(max(volume, 0.0), 1.0))
         if let voiceName, !voiceName.isEmpty,
-           let match = AVSpeechSynthesisVoice.speechVoices().first(where: { $0.name == voiceName }) {
+           let match = AVSpeechSynthesisVoice.speechVoices().first(where: {
+               $0.identifier == voiceName || $0.name == voiceName
+           }) {
             utterance.voice = match
         } else {
             utterance.voice = AVSpeechSynthesisVoice(language: "en-NZ")
