@@ -15,9 +15,11 @@ final class VoiceStudio: ObservableObject {
         var volume: Double = 1.0
     }
 
-    static let characters = ["Narrator", "Charlie", "Parallel Charlie", "Aunty Treena",
+    static let mainCharacters = ["Narrator", "Charlie", "Parallel Charlie", "Aunty Treena",
                              "Uncle Basil", "Michael", "Kara", "Saralee", "Tatare",
                              "Chairman", "Caretaker", "Tash", "District Nurse", "Juniper"]
+    /// Main cast plus 60 encourageable NPCs: every voice assignable.
+    static var characters: [String] { mainCharacters + NPCRoster.names }
 
     @Published var settings: [String: CharacterVoice] = [:]
 
@@ -33,8 +35,8 @@ final class VoiceStudio: ObservableObject {
             "Chairman": (0.9, 0.94), "Caretaker": (0.85, 0.92), "Tash": (1.15, 1.06),
             "District Nurse": (1.05, 0.97), "Juniper": (1.02, 1.0),
         ]
-        for name in Self.characters where settings[name] == nil {
-            let preset = presets[name] ?? (1.0, 1.0)
+        for (index, name) in Self.characters.enumerated() where settings[name] == nil {
+            let preset = presets[name] ?? (0.85 + Double(index % 12) * 0.05, 0.92 + Double(index % 7) * 0.03)
             settings[name] = CharacterVoice(pitch: preset.0, rate: preset.1)
         }
     }

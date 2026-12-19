@@ -21,6 +21,7 @@
 		AA0000000000000000000013 /* NativeAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000023 /* NativeAudio.swift */; };
 		AA0000000000000000000014 /* VoiceStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000024 /* VoiceStudio.swift */; };
 		AA0000000000000000000015 /* MusicData.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000025 /* MusicData.swift */; };
+		AA0000000000000000000016 /* NPCRoster.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000026 /* NPCRoster.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +41,7 @@
 		BB0000000000000000000023 /* NativeAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAudio.swift; sourceTree = "<group>"; };
 		BB0000000000000000000024 /* VoiceStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceStudio.swift; sourceTree = "<group>"; };
 		BB0000000000000000000025 /* MusicData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicData.swift; sourceTree = "<group>"; };
+		BB0000000000000000000026 /* NPCRoster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NPCRoster.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -79,6 +81,7 @@
 				BB0000000000000000000023 /* NativeAudio.swift */,
 				BB0000000000000000000024 /* VoiceStudio.swift */,
 				BB0000000000000000000025 /* MusicData.swift */,
+				BB0000000000000000000026 /* NPCRoster.swift */,
 			);
 			path = ParallelBlindness;
 			sourceTree = "<group>";
@@ -173,6 +176,7 @@
 				AA0000000000000000000013 /* NativeAudio.swift in Sources */,
 				AA0000000000000000000014 /* VoiceStudio.swift in Sources */,
 				AA0000000000000000000015 /* MusicData.swift in Sources */,
+				AA0000000000000000000016 /* NPCRoster.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

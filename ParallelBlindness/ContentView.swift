@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var showingImports = false
     @State private var showingHTML = false
+    @State private var showingChat = false
+    @State private var chatTopic = ""
     @State private var htmlStatus = "HTML fallback"
     @State private var started = false
 
@@ -89,6 +91,31 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showingMenu) { MenuView(game: game) }
+            .sheet(isPresented: $showingChat) {
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Chat with Parallel Charlie").font(.headline)
+                        Text("Nearby: " + game.rosterHere().map { "\($0.npc.name) (\($0.npc.mood))" }.joined(separator: ", "))
+                            .font(.footnote)
+                        ForEach(game.chatLog, id: \.self) { line in Text(line) }
+                        TextField("Ask about encouragement, portal, eeffoc, voices…", text: $chatTopic)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Send") {
+                            game.chat(chatTopic.isEmpty ? "hello" : chatTopic)
+                            chatTopic = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Spacer()
+                    }
+                    .padding()
+                    .navigationTitle("Chat")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingChat = false }
+                        }
+                    }
+                }
+            }
             .sheet(isPresented: $showingVoices) { VoiceStudioView() }
             .sheet(isPresented: $showingChapters) { ChaptersView(game: game, started: $started) }
             .sheet(isPresented: $showingSettings) {
@@ -139,6 +166,8 @@ struct ContentView: View {
     private var actionRow: some View {
         HStack {
             Button("Talk") { game.interact() }
+            Button("Encourage") { game.encourage() }
+            Button("Chat") { showingChat = true }
             Button("Examine") { game.examine() }
             Button("Listen") { game.listen() }
             Button("Scan") { _ = game.scan() }
@@ -337,7 +366,7 @@ struct SettingsView: View {
                 Section("Voice selections") {
                     NavigationLink("Choose character voices") { VoiceStudioView() }
                         .accessibilityHint("Per character installed voice picker, pitch, rate, volume and test. Saved on device.")
-                    Text("14 characters: Narrator, Charlie, Parallel Charlie, Aunty Treena, Uncle Basil, Michael, Kara, Saralee, Tatare, Chairman, Caretaker, Tash, District Nurse, Juniper.")
+                    Text("14 main characters plus 60 encourageable NPCs. More than 53 voices to cast, Charlie.")
                         .font(.footnote)
                 }
                 Section("Speech and descriptions") {

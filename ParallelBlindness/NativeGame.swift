@@ -124,6 +124,9 @@ final class NativeGame: ObservableObject {
     @Published var sonarRange = 8
     @Published var descriptionIntensity = "Graphic"
     @Published var hiddenFound: Set<Int> = []
+    @Published var encouraged: Set<String> = []
+    @Published var encouragementCount = 0
+    @Published var chatLog: [String] = []
 
     private var openedChests: Set<String> = []
     private var blockPositions: [String: (Int, Int)] = [:]
@@ -340,6 +343,60 @@ final class NativeGame: ObservableObject {
         status = panel
     }
 
+    /// Roster NPCs present in this room, positioned on free tiles.
+    func rosterHere() -> [(npc: RosterNPC, x: Int, y: Int)] {
+        NPCRoster.npcs(chapter: chapterNumber, room: roomIndex).enumerated().map { i, npc in
+            (npc: npc, x: 2 + i * 3, y: 6)
+        }
+    }
+
+    func encourage() {
+        let here = rosterHere()
+        guard let target = here.min(by: { distance($0.x, $0.y) < distance($1.x, $1.y) }) else { return }
+        let npc = target.npc
+        if encouraged.contains(npc.id) {
+            announce("\(npc.name) is already encouraged today. \(npc.thanks)", character: npc.name)
+            return
+        }
+        encouraged.insert(npc.id)
+        encouragementCount += 1
+        gold += npc.rewardGold
+        love = min(100, love + 2)
+        for i in party.indices { party[i].xp += 10 }
+        audio.earcon("success")
+        Haptics.play("hug")
+        var text = "Charlie and Parallel Charlie encourage \(npc.name), who was feeling \(npc.mood) and needed \(npc.need). \(npc.name): \(npc.thanks) Reward \(npc.rewardGold) gold, 10 XP. Encouraged \(encouragementCount) people."
+        if encouragementCount % 10 == 0 {
+            gold += 50
+            text += " Encouragement quest milestone: \(encouragementCount) people encouraged, bonus 50 gold!"
+        }
+        announce(text, character: "Parallel Charlie")
+    }
+
+    func chat(_ topic: String) {
+        let here = rosterHere().map { $0.npc.name }.joined(separator: ", ")
+        let reply: String
+        switch topic.lowercased() {
+        case let t where t.contains("encourage"):
+            reply = "Parallel Charlie: Encouragement is our superpower, Charlie. Nearby: \(here). Tap Encourage and watch moods lift."
+        case let t where t.contains("portal"):
+            reply = "Parallel Charlie: The portal hums near the hose spool, always. Home is one wooden gate away."
+        case let t where t.contains("eeffoc") || t.contains("coffee"):
+            reply = "Parallel Charlie: Eeffoc round coming up. Kitchen, not supermarket — I have learned."
+        case let t where t.contains("sad") || t.contains("worried") || t.contains("scared"):
+            reply = "Parallel Charlie: I am your love for life in human form, Charlie. We face frightening days together, one hug at a time."
+        case let t where t.contains("saralee") || t.contains("tatare"):
+            reply = "Parallel Charlie: Welcome home is coming. No empty chairs, not one. Revelation 21:3-4."
+        case let t where t.contains("voice"):
+            reply = "Parallel Charlie: More than 53 voices to play with. Settings, Voice selections — cast us all."
+        default:
+            reply = "Parallel Charlie: Tell me everything, Charlie. Nearby friends \(here) are listening too. Quest: \(questText)."
+        }
+        chatLog.append("Charlie: \(topic)")
+        chatLog.append(reply)
+        announce(reply, character: "Parallel Charlie")
+    }
+
     func interact() {
         let r = room
         let fx = x + facing.dx
@@ -431,6 +488,7 @@ final class NativeGame: ObservableObject {
         let r = room
         var lines: [(Int, String)] = []
         for npc in r.npcs { lines.append((distance(npc.x, npc.y), "\(npc.name), person, \(distance(npc.x, npc.y)) steps \(bearing(npc.x, npc.y))")) }
+        for entry in rosterHere() { lines.append((distance(entry.x, entry.y), "\(entry.npc.name), feeling \(entry.npc.mood), needs \(entry.npc.need), \(distance(entry.x, entry.y)) steps \(bearing(entry.x, entry.y))")) }
         for door in r.doors { lines.append((distance(door.x, door.y), "\(door.label), door, \(distance(door.x, door.y)) steps \(bearing(door.x, door.y))")) }
         for object in r.objects { lines.append((distance(object.x, object.y), "\(object.name), object, \(distance(object.x, object.y)) steps \(bearing(object.x, object.y))")) }
         for chest in r.chests { lines.append((distance(chest.x, chest.y), "Chest, \(distance(chest.x, chest.y)) steps \(bearing(chest.x, chest.y))")) }
