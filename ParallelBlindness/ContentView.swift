@@ -311,7 +311,7 @@ struct VoiceStudioView: View {
                         }
                         Button("Test \(character)") { studio.test(character) }
                         Button("Import WAV voice for \(character)") { importingCharacter = character }
-                        Text("Imported: \(studio.importedVoiceFiles(character).isEmpty ? "none yet" : studio.importedVoiceFiles(character).joined(separator: ", "))")
+                        Text("Installed voices available: \(studio.availableVoices.count), including ToBe Said cloned voices. Imported WAVs: \(studio.importedVoiceFiles(character).isEmpty ? "none" : studio.importedVoiceFiles(character).joined(separator: ", "))")
                             .font(.footnote)
                     }
                 }

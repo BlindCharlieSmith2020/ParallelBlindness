@@ -47,13 +47,17 @@ final class VoiceStudio: ObservableObject {
         }
     }
 
+    /// ALL installed system voices, including Charlie's cloned voices
+    /// from ToBe Said and any other TTS app that registers system-wide.
+    /// English first, then every other language by name. No WAV imports
+    /// needed for cloned voices; they appear here as installed voices.
     var availableVoices: [AVSpeechSynthesisVoice] {
-        let english = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
         let order = ["en-NZ", "en-AU", "en-GB", "en-US"]
-        return english.sorted {
-            let a = order.firstIndex(of: $0.language) ?? 99
-            let b = order.firstIndex(of: $1.language) ?? 99
+        return AVSpeechSynthesisVoice.speechVoices().sorted {
+            let a = order.firstIndex(of: $0.language) ?? ( $0.language.hasPrefix("en") ? 50 : 99)
+            let b = order.firstIndex(of: $1.language) ?? ( $1.language.hasPrefix("en") ? 50 : 99)
             if a != b { return a < b }
+            if $0.language != $1.language { return $0.language < $1.language }
             return $0.name < $1.name
         }
     }
