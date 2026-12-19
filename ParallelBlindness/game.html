@@ -187,28 +187,37 @@
     <button type="button" id="rpgResetBtn">Reset RPG chapter</button>
   </div>
 
-  <h3>Manamon wall tones</h3>
-  <p>Exact configuration: <strong>high tone for a wall in front, low tone for a wall behind, and two mid tones for walls on your left and right</strong> — all four at once, left panned left, right panned right, louder as each wall gets closer. Turning changes which tone each wall gets.</p>
-  <div class="controls" role="group" aria-label="Manamon wall tone settings and tests">
-    <label><input type="checkbox" id="manamonWallToggle" checked> Manamon wall tones on</label>
-    <label>Wall tone volume <input type="range" id="manamonWallVolume" min="0" max="1" step="0.05" value="0.8" aria-label="Manamon wall tone volume"></label>
-    <label>Wall tone range
-      <select id="manamonWallRange" aria-label="Manamon wall tone range in steps">
-        <option value="4">4 steps</option>
-        <option value="6">6 steps</option>
-        <option value="8" selected>8 steps</option>
-        <option value="12">12 steps</option>
+
+  <h3>Manamon sonar wall tones</h3>
+  <p>Matched to Charlie's sonar reference: <strong>north wall 220 hertz, south wall 147 hertz, west wall 440 hertz in your left ear, east wall 880 hertz in your right ear</strong> — cardinal compass tones, all four at once, noisy looping hums, louder as each wall gets closer. Land sonar is high hiss; water sonar is bubbly.</p>
+  <div class="controls" role="group" aria-label="Manamon sonar settings and tests">
+    <label><input type="checkbox" id="manamonWallToggle" checked> Manamon sonar on</label>
+    <label>Sonar volume <input type="range" id="manamonWallVolume" min="0" max="1" step="0.05" value="0.8" aria-label="Manamon sonar volume"></label>
+    <label>Sonar range
+      <select id="manamonWallRange" aria-label="Manamon sonar range in steps">
+        <option value="4">4 steps</option><option value="6">6 steps</option>
+        <option value="8" selected>8 steps</option><option value="12">12 steps</option>
       </select>
     </label>
+    <label><input type="checkbox" id="sonarLandWaterToggle" checked> Land and water sonar on</label>
     <button type="button" id="rpgTurnLeftBtn">Turn left</button>
     <button type="button" id="rpgTurnRightBtn">Turn right</button>
-    <button type="button" data-wall-test="front">Test wall in front — high tone</button>
-    <button type="button" data-wall-test="behind">Test wall behind — low tone</button>
-    <button type="button" data-wall-test="left">Test wall on left — mid tone, left ear</button>
-    <button type="button" data-wall-test="right">Test wall on right — mid tone, right ear</button>
-    <button type="button" data-wall-test="all">Test all four wall tones together</button>
+    <button type="button" data-wall-test="north">Test north wall sonar — 220 hertz</button>
+    <button type="button" data-wall-test="south">Test south wall sonar — 147 hertz</button>
+    <button type="button" data-wall-test="west">Test west wall sonar — 440 hertz, left ear</button>
+    <button type="button" data-wall-test="east">Test east wall sonar — 880 hertz, right ear</button>
+    <button type="button" data-wall-test="all">Test all four wall sonars together</button>
+    <button type="button" data-sonar-test="land">Test land sonar</button>
+    <button type="button" data-sonar-test="water">Test water sonar</button>
   </div>
-  <p class="status" id="manamonWallStatus" role="status" aria-live="polite">Manamon wall tones: front high, behind low, left and right mid. Press Play RPG, then turn and walk — each wall changes tone as your facing changes.</p>
+  <div class="controls" role="group" aria-label="Import your own sonar WAV files">
+    <label>Import your sonar WAVs (wall_north.wav, wall_east.wav, wall_south.wav, wall_west.wav, land.wav, water.wav)
+      <input type="file" id="sonarImport" accept=".wav,audio/wav,audio/x-wav" multiple aria-label="Import your sonar WAV files, ship-empty slots">
+    </label>
+    <button type="button" id="sonarImportClear">Clear imported sonar WAVs</button>
+  </div>
+  <p class="status" id="sonarImportStatus" role="status" aria-live="polite">Sonar slots ship empty: generated sonar is playing. Import your own WAVs and they override the generated tones for this session; nothing is bundled or uploaded.</p>
+  <p class="status" id="manamonWallStatus" role="status" aria-live="polite">Manamon sonar: north 220, south 147, west 440 left, east 880 right. Press Play RPG, then walk — each cardinal wall keeps its own tone.</p>
   <p class="status" id="rpgStatus" role="status" aria-live="polite">Press Play RPG with voices. You start in Chapter One, in the bedroom, and walk the exact route yourself.</p>
   <h3 id="rpgRoomTitle">Chapter One — Bedroom</h3>
   <p id="rpgQuest" class="status"></p>
@@ -3722,76 +3731,20 @@ function render(){
 }
 /* spatial audio */
 var AC=null,master=null,wallNodes=null,roomSrc=null,roomGain=null,beaconTimer=null;
-/* PB-MANAMON-WALLS-ENV: low behind, high front, two mids left/right */
+/* PB-SONAR-ENV cardinal */
 var WALL_DIRS=["north","east","south","west"],WALL_VEC={north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]};
-var WALL_TONES={front:{freq:880,pan:0,label:"high tone"},behind:{freq:220,pan:0,label:"low tone"},left:{freq:440,pan:-.85,label:"mid tone, left ear"},right:{freq:554.37,pan:.85,label:"mid tone, right ear"}};
+var WALL_TONES={north:{freq:220,pan:0,label:"north wall, 220 hertz"},south:{freq:146.83,pan:0,label:"south wall, 147 hertz"},west:{freq:440,pan:-.85,label:"west wall, 440 hertz, left ear"},east:{freq:880,pan:.85,label:"east wall, 880 hertz, right ear"}};
 function wallSettings(){var d={on:true,volume:.8,range:8};try{var ws=JSON.parse(localStorage.getItem("pb-manamon-wall-settings")||"null");if(ws)d=Object.assign(d,ws);}catch(e){}var t=$("manamonWallToggle"),v=$("manamonWallVolume"),r=$("manamonWallRange");if(t)d.on=t.checked;if(v)d.volume=parseFloat(v.value);if(r)d.range=parseInt(r.value,10)||8;return d;}
 function wallDistance(dir){var v=WALL_VEC[dir];for(var d=1;d<=20;d++){var x=E.x+v[0]*d,y=E.y+v[1]*d;if(x<0||y<0||x>=E.w||y>=E.h||E.grid[y][x]==="#"||E.grid[y][x]==="E")return d;}return 99;}
-function wallReadings(){var i=WALL_DIRS.indexOf(E.facing);if(i<0)i=1;var rel={front:WALL_DIRS[i],right:WALL_DIRS[(i+1)%4],behind:WALL_DIRS[(i+2)%4],left:WALL_DIRS[(i+3)%4]},out={};["front","behind","left","right"].forEach(function(k){out[k]={relative:k,dir:rel[k],dist:wallDistance(rel[k]),freq:WALL_TONES[k].freq,pan:WALL_TONES[k].pan,label:WALL_TONES[k].label};});return out;}
-function wallSummary(){var r=wallReadings(),ws=wallSettings();function one(k){return k+" ("+r[k].dir+", "+r[k].label+") "+(r[k].dist>ws.range?"beyond "+ws.range+" steps":r[k].dist+(r[k].dist===1?" step":" steps"));}return "Facing "+E.facing+". Manamon walls: "+one("front")+"; "+one("behind")+"; "+one("left")+"; "+one("right")+".";}
-function ensureAudio(){if(AC)return true;var C=window.AudioContext||window.webkitAudioContext;if(!C){announce("Spatial audio is not available in this browser; movement, map and announcements still work.");return false;}
- AC=new C();master=AC.createGain();master.gain.value=parseFloat($("envVolume").value);master.connect(AC.destination);
- wallNodes={};
- ["front","behind","left","right"].forEach(function(k){
-  var o=AC.createOscillator(),g=AC.createGain(),p=AC.createStereoPanner?AC.createStereoPanner():null;
-  o.type="sine";o.frequency.value=WALL_TONES[k].freq;g.gain.value=0;
-  if(p){p.pan.value=WALL_TONES[k].pan;o.connect(g);g.connect(p);p.connect(master);}else{o.connect(g);g.connect(master);}
-  o.start();wallNodes[k]={osc:o,gain:g,pan:p};
- });
- var len=AC.sampleRate*2,buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0),last=0;
- for(var i=0;i<len;i++){var w=Math.random()*2-1;last=(last+.02*w)/1.02;d[i]=last*3;}
- roomSrc=AC.createBufferSource();roomSrc.buffer=buf;roomSrc.loop=true;
- var filt=AC.createBiquadFilter();filt.type="lowpass";filt.frequency.value=420;
- roomGain=AC.createGain();roomGain.gain.value=.018;roomSrc.connect(filt);filt.connect(roomGain);roomGain.connect(master);roomSrc.start();
- beaconTimer=setInterval(beacons,750);return true;}
-function nearestWall(){var best=null,bd=99;
- for(var y=0;y<E.h;y++)for(var x=0;x<E.w;x++)if(E.grid[y][x]==="#"){var d=Math.abs(x-E.x)+Math.abs(y-E.y);if(d<bd){bd=d;best={x:x,y:y};}}
- return{wall:best,dist:bd};}
-function panFor(p){var dx=p.x-E.x;return Math.max(-1,Math.min(1,dx/5));}
-function updateAudio(){if(!AC||!wallNodes)return;var r=wallReadings(),ws=wallSettings(),t=AC.currentTime;
- ["front","behind","left","right"].forEach(function(k){
-  var gain=(!ws.on||r[k].dist>ws.range)?0:ws.volume*.17/Math.pow(Math.max(1,r[k].dist),.8);
-  wallNodes[k].osc.frequency.setTargetAtTime(r[k].freq,t,.03);
-  wallNodes[k].gain.gain.setTargetAtTime(gain,t,.06);
-  if(wallNodes[k].pan)wallNodes[k].pan.pan.setTargetAtTime(r[k].pan,t,.03);
- });
- roomGain.gain.setTargetAtTime(E.surface==="grass"||E.surface==="bark chips"?.008:.02,t,.1);}
-function tone(freq,dur,gain,pan,type){if(!AC)return;var t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();
- o.type=type||"sine";o.frequency.value=freq;g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
- if(AC.createStereoPanner){var p=AC.createStereoPanner();p.pan.value=pan;o.connect(g);g.connect(p);p.connect(master);}else{o.connect(g);g.connect(master);}
- o.start(t);o.stop(t+dur+.02);}
-function noiseBurst(dur,freq,gain,type){if(!AC)return;var t=AC.currentTime,len=AC.sampleRate*dur,buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);
- for(var i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
- var src=AC.createBufferSource();src.buffer=buf;var f=AC.createBiquadFilter();f.type=type||"bandpass";f.frequency.value=freq;
- var g=AC.createGain();g.gain.value=gain;src.connect(f);f.connect(g);g.connect(master);src.start(t);}
-
-/* PB-MANAMON-WALLS: low behind, high front, two mids left/right */
-var WALL_DIRS=["north","east","south","west"];
-var WALL_VEC={north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]};
-var WALL_TONES={front:{freq:880,pan:0,label:"high tone"},behind:{freq:220,pan:0,label:"low tone"},left:{freq:440,pan:-.85,label:"mid tone, left ear"},right:{freq:554.37,pan:.85,label:"mid tone, right ear"}};
-var wallNodes={},wallSettings={on:true,volume:.8,range:8};
-try{var ws=JSON.parse(localStorage.getItem("pb-manamon-wall-settings")||"null");if(ws)wallSettings=Object.assign(wallSettings,ws);}catch(e){}
-function saveWallSettings(){try{localStorage.setItem("pb-manamon-wall-settings",JSON.stringify(wallSettings));}catch(e){}}
-function relativeDirs(){
- var i=WALL_DIRS.indexOf(state.facing);if(i<0)i=1;
- return{front:WALL_DIRS[i],right:WALL_DIRS[(i+1)%4],behind:WALL_DIRS[(i+2)%4],left:WALL_DIRS[(i+3)%4]};
-}
-function wallDistance(dir){
- var v=WALL_VEC[dir];
- for(var d=1;d<=20;d++){if(tile(state.x+v[0]*d,state.y+v[1]*d)==="#")return d;}
- return 99;
-}
 function wallReadings(){
- var rel=relativeDirs(),out={};
- ["front","behind","left","right"].forEach(function(k){
-  out[k]={relative:k,dir:rel[k],dist:wallDistance(rel[k]),freq:WALL_TONES[k].freq,pan:WALL_TONES[k].pan,label:WALL_TONES[k].label};
- });
+ var out={};
+ WALL_DIRS.forEach(function(k){out[k]={dir:k,dist:wallDistance(k),freq:WALL_TONES[k].freq,pan:WALL_TONES[k].pan,label:WALL_TONES[k].label};});
  return out;
 }
 function wallSummary(){
  var r=wallReadings();
- function one(k){return k+" ("+r[k].dir+", "+r[k].label+") "+(r[k].dist>wallSettings.range?"beyond "+wallSettings.range+" steps":r[k].dist+(r[k].dist===1?" step":" steps")); }
- return "Facing "+state.facing+". Manamon walls: "+one("front")+"; "+one("behind")+"; "+one("left")+"; "+one("right")+".";
+ function one(k){return "("+r[k].label+") "+(r[k].dist>wallSettings.range?"beyond "+wallSettings.range+" steps":r[k].dist+(r[k].dist===1?" step":" steps")); }
+ return "Facing "+state.facing+". Manamon sonar walls: north "+one("north")+"; east "+one("east")+"; south "+one("south")+"; west "+one("west")+".";
 }
 function wallGain(dist){
  if(!wallSettings.on||dist>wallSettings.range)return 0;
@@ -3799,32 +3752,27 @@ function wallGain(dist){
 }
 function ensureWallNodes(){
  if(!audio)return false;
- ["front","behind","left","right"].forEach(function(k){
-  if(wallNodes[k])return;
-  var o=audio.createOscillator(),g=audio.createGain(),p=audio.createStereoPanner?audio.createStereoPanner():null;
-  o.type="sine";o.frequency.value=WALL_TONES[k].freq;g.gain.value=0;
-  if(p){p.pan.value=WALL_TONES[k].pan;o.connect(g);g.connect(p);p.connect(audio.destination);}
-  else{o.connect(g);g.connect(audio.destination);}
-  o.start();wallNodes[k]={osc:o,gain:g,pan:p};
- });
+ WALL_DIRS.forEach(function(k){if(!wallNodes[k])wallNodes[k]=makeSonarNode(k);});
  return true;
 }
 function updateWallTones(){
  if(!audio||!ensureWallNodes())return;
  var r=wallReadings(),t=audio.currentTime;
- ["front","behind","left","right"].forEach(function(k){
-  wallNodes[k].osc.frequency.setTargetAtTime(r[k].freq,t,.03);
-  wallNodes[k].gain.gain.setTargetAtTime(wallGain(r[k].dist),t,.06);
+ WALL_DIRS.forEach(function(k){
+  wallNodes[k].gain.gain.setTargetAtTime(wallGain(r[k].dist)*SONAR_TONES[k].rms,t,.06);
   if(wallNodes[k].pan)wallNodes[k].pan.pan.setTargetAtTime(r[k].pan,t,.03);
  });
- var el=$("manamonWallStatus");if(el)el.textContent=wallSummary();
+ var el=$("manamonWallStatus");if(el)el.textContent=wallSummary();updateLandWaterSonar();
 }
 function testWallTone(which){
  started=true;ensureAudio();if(!audio)return;
- var keys=which==="all"?["front","behind","left","right"]:[which];
- keys.forEach(function(k){tone(WALL_TONES[k].freq,1.1,Math.max(.08,wallSettings.volume*.22),WALL_TONES[k].pan,"sine");});
- var msg=which==="all"?"All four Manamon wall tones together: front high, behind low, left mid in your left ear, right mid in your right ear."
-  :"Wall "+which+": "+WALL_TONES[which].label+", "+Math.round(WALL_TONES[which].freq)+" hertz.";
+ var keys=which==="all"?WALL_DIRS:[which];
+ keys.forEach(function(k){
+  if(window.PBSonarBuffers[k]){var bs=audio.createBufferSource();bs.buffer=window.PBSonarBuffers[k];var g=audio.createGain();g.gain.value=Math.max(.08,wallSettings.volume*.5);var p=audio.createStereoPanner?audio.createStereoPanner():null;if(p){p.pan.value=SONAR_TONES[k].pan;bs.connect(g);g.connect(p);p.connect(audio.destination);}else{bs.connect(g);g.connect(audio.destination);}bs.start();bs.stop(audio.currentTime+1.6);}
+  else{tone(SONAR_TONES[k].freq,1.4,Math.max(.08,wallSettings.volume*.2*SONAR_TONES[k].rms),SONAR_TONES[k].pan,"sine");noise(1.4,SONAR_TONES[k].freq,.1,"bandpass");}
+ });
+ var msg=which==="all"?"All four Manamon wall sonars together: north 220, south 147, west 440 in your left ear, east 880 in your right ear."
+  :SONAR_TONES[which].label+".";
  var el=$("manamonWallStatus");if(el)el.textContent=msg;status(msg);
 }
 function turn(delta){
@@ -3836,7 +3784,7 @@ function turn(delta){
 }
 function bindWallSettings(){
  var t=$("manamonWallToggle"),v=$("manamonWallVolume"),r=$("manamonWallRange");
- if(t){t.checked=!!wallSettings.on;t.addEventListener("change",function(){wallSettings.on=t.checked;saveWallSettings();ensureAudio();updateWallTones();status("Manamon wall tones "+(wallSettings.on?"on: front high, behind low, left and right mid.":"off."));});}
+ if(t){t.checked=!!wallSettings.on;t.addEventListener("change",function(){wallSettings.on=t.checked;saveWallSettings();ensureAudio();updateWallTones();status("Manamon sonar "+(wallSettings.on?"on: north 220, south 147, west 440 left, east 880 right.":"off."));});}
  if(v){v.value=wallSettings.volume;v.addEventListener("input",function(){wallSettings.volume=parseFloat(v.value);saveWallSettings();ensureAudio();updateWallTones();});}
  if(r){r.value=String(wallSettings.range);r.addEventListener("change",function(){wallSettings.range=parseInt(r.value,10)||8;saveWallSettings();ensureAudio();updateWallTones();status(wallSummary());});}
  document.querySelectorAll("[data-wall-test]").forEach(function(b){b.addEventListener("click",function(){testWallTone(b.getAttribute("data-wall-test"));});});
@@ -3844,7 +3792,73 @@ function bindWallSettings(){
  if(tl)tl.addEventListener("click",function(){turn(-1);});
  if(tr)tr.addEventListener("click",function(){turn(1);});
 }
-window.PBManamonWalls={readings:wallReadings,summary:wallSummary,test:testWallTone,turn:turn,tones:WALL_TONES};
+
+/* PB-SONAR-REFERENCE: cardinal Manamon sonar matched to Charlie WAV analysis; ship-empty imports override */
+window.PBSonarBuffers=window.PBSonarBuffers||{};
+var SONAR_TONES={north:{freq:220,pan:0,rms:1,am:5.6,label:"north wall, 220 hertz"},south:{freq:146.83,pan:0,rms:1,am:3.8,label:"south wall, 147 hertz"},west:{freq:440,pan:-.85,rms:.83,am:9,label:"west wall, 440 hertz, left ear"},east:{freq:880,pan:.85,rms:.8,am:9.1,label:"east wall, 880 hertz, right ear"}};
+var sonarNoiseBuf=null,landWaterNodes={};
+function sonarNoiseBuffer(){if(sonarNoiseBuf)return sonarNoiseBuf;var len=audio.sampleRate*2;sonarNoiseBuf=audio.createBuffer(1,len,audio.sampleRate);var d=sonarNoiseBuf.getChannelData(0),last=0;for(var i=0;i<len;i++){var w=Math.random()*2-1;last=(last+.02*w)/1.02;d[i]=(w*.55+last*2.2)*.7;}return sonarNoiseBuf;}
+function makeSonarNode(kind){
+ var g=audio.createGain();g.gain.value=0;var p=audio.createStereoPanner?audio.createStereoPanner():null;
+ if(p){p.pan.value=SONAR_TONES[kind].pan;g.connect(p);p.connect(audio.destination);}else g.connect(audio.destination);
+ var srcs=[];
+ if(window.PBSonarBuffers[kind]){var bs=audio.createBufferSource();bs.buffer=window.PBSonarBuffers[kind];bs.loop=true;bs.connect(g);bs.start();srcs.push(bs);}
+ else{
+  var o=audio.createOscillator();o.type="sine";o.frequency.value=SONAR_TONES[kind].freq;
+  var og=audio.createGain();og.gain.value=.72;o.connect(og);og.connect(g);o.start();srcs.push(o);
+  var ns=audio.createBufferSource();ns.buffer=sonarNoiseBuffer();ns.loop=true;
+  var f=audio.createBiquadFilter();f.type="bandpass";f.frequency.value=SONAR_TONES[kind].freq;f.Q.value=7;
+  var ng=audio.createGain();ng.gain.value=.5;ns.connect(f);f.connect(ng);ng.connect(g);ns.start();srcs.push(ns);
+  var lfo=audio.createOscillator();lfo.frequency.value=SONAR_TONES[kind].am;var lg=audio.createGain();lg.gain.value=.16;lfo.connect(lg);lg.connect(g.gain);lfo.start();srcs.push(lfo);
+ }
+ return{gain:g,pan:p,srcs:srcs};
+}
+function rebuildSonarNodes(){Object.keys(wallNodes).forEach(function(k){try{wallNodes[k].srcs.forEach(function(s){s.stop();});}catch(e){}});wallNodes={};Object.keys(landWaterNodes).forEach(function(k){try{landWaterNodes[k].srcs.forEach(function(s){s.stop();});}catch(e){}});landWaterNodes={};if(audio){updateWallTones();updateLandWaterSonar();}}
+function updateLandWaterSonar(){
+ if(!audio)return;var onEl=$("sonarLandWaterToggle"),on=!onEl||onEl.checked;
+ var surf=surfaceAt(state.x,state.y),roomName=room().name.toLowerCase();
+ var isWater=/water|pool|beach|river|lake|sea/.test(roomName)||surf==="water";
+ var isLand=!isWater&&["grass","bark chips","concrete"].indexOf(surf)>=0;
+ ["land","water"].forEach(function(kind){
+  if(!landWaterNodes[kind]){
+   var g=audio.createGain();g.gain.value=0;g.connect(audio.destination);var srcs=[];
+   if(window.PBSonarBuffers[kind]){var bs=audio.createBufferSource();bs.buffer=window.PBSonarBuffers[kind];bs.loop=true;bs.connect(g);bs.start();srcs.push(bs);}
+   else{var ns=audio.createBufferSource();ns.buffer=sonarNoiseBuffer();ns.loop=true;var f=audio.createBiquadFilter();
+    if(kind==="land"){f.type="bandpass";f.frequency.value=10200;f.Q.value=.7;}
+    else{f.type="bandpass";f.frequency.value=1150;f.Q.value=1.1;var lfo=audio.createOscillator();lfo.frequency.value=.37;var lg=audio.createGain();lg.gain.value=420;lfo.connect(lg);lg.connect(f.frequency);lfo.start();srcs.push(lfo);}
+    ns.connect(f);f.connect(g);ns.start();srcs.push(ns);}
+   landWaterNodes[kind]={gain:g,srcs:srcs};
+  }
+  var target=(!on||!wallSettings.on)?0:((kind==="water"&&isWater)||(kind==="land"&&isLand))?wallSettings.volume*(kind==="land"?.055:.075):0;
+  landWaterNodes[kind].gain.gain.setTargetAtTime(target,audio.currentTime,.25);
+ });
+}
+function testLandWater(kind){started=true;ensureAudio();if(!audio)return;
+ if(window.PBSonarBuffers[kind]){var bs=audio.createBufferSource();bs.buffer=window.PBSonarBuffers[kind];var g=audio.createGain();g.gain.value=wallSettings.volume*.8;bs.connect(g);g.connect(audio.destination);bs.start();bs.stop(audio.currentTime+2);}
+ else if(kind==="land")noise(1.2,10200,.14,"bandpass");
+ else{noise(2,1150,.16,"bandpass");[786,1062,1300,1632].forEach(function(f,i){tone(f,.35,.05,0,"sine",i*.42);});}
+ var msg=kind==="land"?"Land sonar: high hiss, about ten kilohertz.":"Water sonar: bubbly, low kilohertz chirps.";
+ status(msg);var el=$("manamonWallStatus");if(el)el.textContent=msg;}
+function bindSonarImport(){
+ var inp=$("sonarImport"),st=$("sonarImportStatus");
+ document.querySelectorAll("[data-sonar-test]").forEach(function(b){b.addEventListener("click",function(){testLandWater(b.getAttribute("data-sonar-test"));});});
+ var lw=$("sonarLandWaterToggle");if(lw)lw.addEventListener("change",function(){ensureAudio();updateLandWaterSonar();status("Land and water sonar "+(lw.checked?"on.":"off."));});
+ if(inp)inp.addEventListener("change",function(){
+  ensureAudio();if(!audio||!inp.files.length)return;var done=[],failed=[],pending=inp.files.length;
+  Array.prototype.forEach.call(inp.files,function(file){
+   var name=file.name.toLowerCase().replace(/\.wav$/,""),slot=name.replace(/^wall_/,"");
+   if(["north","east","south","west","land","water"].indexOf(slot)<0){failed.push(file.name+" (name not recognised)");if(--pending===0)finish();return;}
+   file.arrayBuffer().then(function(buf){return audio.decodeAudioData(buf);}).then(function(decoded){
+    window.PBSonarBuffers[slot]=decoded;done.push(slot+" ("+decoded.duration.toFixed(2)+" seconds)");
+   }).catch(function(){failed.push(file.name+" (could not decode)");}).then(function(){if(--pending===0)finish();});
+  });
+  function finish(){rebuildSonarNodes();var msg="Imported sonar override: "+(done.join(", ")||"none")+"."+(failed.length?" Failed: "+failed.join(", ")+".":"")+" Imported WAVs now override generated sonar for this session.";
+   if(st)st.textContent=msg;status(msg);}
+ });
+ var clear=$("sonarImportClear");if(clear)clear.addEventListener("click",function(){window.PBSonarBuffers={};rebuildSonarNodes();var msg="Imported sonar WAVs cleared. Generated Manamon sonar is playing again.";if(st)st.textContent=msg;status(msg);});
+}
+
+window.PBManamonWalls={readings:wallReadings,summary:wallSummary,test:testWallTone,turn:turn,tones:SONAR_TONES};
 function beacons(){if(!AC)return;var dd=dist(E.door);
  tone(660+Math.max(0,8-dd)*45,.16,Math.min(.2,.16/Math.max(1,dd)),panFor(E.door),"sine"); // door loop
  E.objects.slice(0,2).forEach(function(o,i){setTimeout(function(){tone(440+i*110,.12,Math.min(.08,.06/Math.max(1,dist(o))),panFor(o));},180*(i+1));});
@@ -3865,7 +3879,7 @@ function doorSound(open){tone(open?392:330,.12,.12,panFor(E.door),"triangle");
 function bump(){tone(72,.18,.22,0,"sine");noiseBurst(.1,220,.14,"lowpass");}
 function move(dir){E.facing=dir;var dx=dir==="east"?1:dir==="west"?-1:0,dy=dir==="south"?1:dir==="north"?-1:0;
  var nx=E.x+dx,ny=E.y+dy;
- if(nx<0||ny<0||nx>=E.w||ny>=E.h||E.grid[ny][nx]==="#"||E.grid[ny][nx]==="E"){bump();announce("Bump. Wall in front of you, to the "+dir+" — high Manamon tone, loud and close. You are still in "+E.place+". "+wallSummary());updateAudio();render();return;}
+ if(nx<0||ny<0||nx>=E.w||ny>=E.h||E.grid[ny][nx]==="#"||E.grid[ny][nx]==="E"){bump();announce("Bump. Wall in front of you, to the "+dir+" — Manamon sonar tone for that cardinal wall, loud and close. You are still in "+E.place+". "+wallSummary());updateAudio();render();return;}
  if(E.grid[ny][nx]==="D"){E.doorOpen=true;doorSound(true);
    var rooms=roomsFor(E.chapter);
    if(E.room<rooms.length-1){var oldPlace=E.place;E.room++;build();footstep();setTimeout(footstep,340);announce("Leaving "+oldPlace+". Door latch clicks, door creaks open, footsteps cross the threshold, and it closes behind you. Entering "+E.place+" on "+E.surface+". Door beacon ahead "+dist(E.door)+" steps "+bearing(E.door)+".");}
@@ -3893,7 +3907,7 @@ window.PBLoadEnvironment=function(ch){E.chapter=Math.max(1,Math.min(200,ch));E.r
  announce("Environment loaded: Chapter "+E.chapter+", "+ENV[E.chapter-1][1]+". First room: "+E.place+". Door beacon "+dist(E.door)+" steps "+bearing(E.door)+". Move with buttons, arrows, WASD or swipe.");};
 document.querySelectorAll("[data-env-move]").forEach(function(b){b.addEventListener("click",function(){ensureAudio();move(b.getAttribute("data-env-move"));});});
 $("envLoad").addEventListener("click",function(){ensureAudio();window.PBLoadEnvironment(parseInt($("envChapter").value,10)||1);});
-$("envAudio").addEventListener("click",function(){if(ensureAudio()){if(AC.state==="suspended")AC.resume();updateAudio();beacons();announce("Spatial audio on. Manamon wall tones — front high, behind low, left and right mid — door beacon loop, room tone and beacons are live. "+wallSummary());}});
+$("envAudio").addEventListener("click",function(){if(ensureAudio()){if(AC.state==="suspended")AC.resume();updateAudio();beacons();announce("Spatial audio on. Manamon sonar — north 220, south 147, west 440 left, east 880 right — door beacon loop, room tone and beacons are live. "+wallSummary());}});
 $("envStopAudio").addEventListener("click",function(){if(AC){AC.close();AC=null;wallNodes=null;clearInterval(beaconTimer);}announce("Spatial audio stopped. Movement and announcements still work.");});
 $("envVolume").addEventListener("input",function(){if(master)master.gain.value=parseFloat(this.value);});
 $("envMap").addEventListener("click",function(){describe("map");});
@@ -4281,7 +4295,7 @@ function enterRoom(index,x,y,label){
 function move(dir){
  started=true;ensureAudio();state.facing=dir;
  var dx=dir==="east"?1:dir==="west"?-1:0,dy=dir==="south"?1:dir==="north"?-1:0,nx=state.x+dx,ny=state.y+dy,ch=tile(nx,ny);
- if(ch==="#"){sound("wall");updateWallTones();status("Bump. Wall in front of you, to the "+dir+" in "+room().name+" — high Manamon tone, loud and close. "+wallSummary());render();return;}
+ if(ch==="#"){sound("wall");updateWallTones();status("Bump. Wall in front of you, to the "+dir+" in "+room().name+" — Manamon sonar tone for that cardinal wall, loud and close. "+wallSummary());render();return;}
  var e=entities(),door=e.doors.filter(function(d){return d.x===nx&&d.y===ny;})[0];
  if(door&&door.data){enterRoom(door.data.room,door.data.x,door.data.y,door.data.label);return;}
  state.x=nx;state.y=ny;state.steps++;footstep(surfaceAt(nx,ny));
@@ -4341,7 +4355,7 @@ function startChapter(n){
  status(msg);speak(msg);panel("Explore first. Doors enter separate interiors. Talk to people, interact with objects and events, check Party, Inventory, Quests and Stats any time.");
 }
 function bind(){
- buildChapterSelect();bindWallSettings();render();
+ buildChapterSelect();bindWallSettings();bindSonarImport();render();
  $("rpgPlayBtn").addEventListener("click",function(){
   started=true;ensureAudio();
   var soundBtn=$("soundBtn");if(soundBtn&&soundBtn.getAttribute("aria-pressed")!=="true")soundBtn.click();
@@ -4351,7 +4365,7 @@ function bind(){
  $("rpgResetBtn").addEventListener("click",function(){startChapter(state.chapter);});
  $("rpgAudioBtn").addEventListener("click",function(){
   ensureAudio();var on=this.getAttribute("aria-pressed")!=="true";this.setAttribute("aria-pressed",on?"true":"false");this.textContent="RPG spatial audio: "+(on?"on":"off");
-  if(on){beacons();beaconTimer=setInterval(beacons,1100);status("RPG spatial audio on: Manamon wall tones — front high, behind low, left and right mid — plus door beacon, object hum and footsteps. "+wallSummary());updateWallTones();}
+  if(on){beacons();beaconTimer=setInterval(beacons,1100);status("RPG spatial audio on: Manamon sonar — north 220, south 147, west 440 left, east 880 right — plus door beacon, object hum and footsteps. "+wallSummary());updateWallTones();}
   else{clearInterval(beaconTimer);status("RPG spatial audio off. Footsteps still play when you move.");}
  });
  document.querySelectorAll("[data-rpg-move]").forEach(function(b){b.addEventListener("click",function(){move(b.getAttribute("data-rpg-move"));});});
