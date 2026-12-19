@@ -155,6 +155,10 @@ enum DualSenseHaptics {
         case "floorCrack": return both(0, 0.07, 0.8, 0.9) + both(0.14, 0.1, 0.45, 0.7)
         case "peopleBump": return both(0, 0.28, 0.55, 0.25) + both(0.35, 0.2, 0.35, 0.2)
         case "queueCheckout": return both(0, 0.1, 0.45, 0.7) + both(0.35, 0.1, 0.5, 0.75) + both(0.7, 0.16, 0.75, 0.85)
+        case "catheterPressure": return both(0, 1.2, 0.55, 0.45) + both(0.9, 1.0, 0.75, 0.55)
+        case "catheterPain": return [p(0, 0.7, 0.85, 0.8, .leftHandle), p(0.45, 0.7, 0.85, 0.8, .rightHandle)] + both(1.25, 0.45, 0.95, 0.85)
+        case "hugSqueeze": return both(0, 1.0, 0.5, 0.15) + both(0.7, 1.1, 0.75, 0.12) + both(1.6, 0.9, 0.45, 0.1)
+        case "catheterRelief": return both(0, 0.9, 0.6, 0.25) + both(0.7, 1.1, 0.35, 0.15) + both(1.6, 0.8, 0.22, 0.1)
         case "carBump": return both(0, 0.13, 1.0, 0.65) + both(0.2, 0.09, 0.6, 0.5)
         case "carTurn": return [p(0, 0.8, 0.75, 0.3, .leftHandle), p(0.15, 0.8, 0.35, 0.3, .rightHandle)]
         case "carBrake": return both(0, 0.7, 0.55, 0.45) + both(0.75, 0.16, 0.9, 0.7)
