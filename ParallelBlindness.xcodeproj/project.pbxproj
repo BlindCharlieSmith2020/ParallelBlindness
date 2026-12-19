@@ -15,6 +15,12 @@
 		AA0000000000000000000006 /* game.html in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000006 /* game.html */; };
 		AA0000000000000000000008 /* DualSenseHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000010 /* DualSenseHaptics.swift */; };
 		AA0000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000007 /* Assets.xcassets */; };
+		AA0000000000000000000010 /* NativeGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000020 /* NativeGame.swift */; };
+		AA0000000000000000000011 /* ChapterBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000021 /* ChapterBuilder.swift */; };
+		AA0000000000000000000012 /* ChapterCatalogue.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000022 /* ChapterCatalogue.swift */; };
+		AA0000000000000000000013 /* NativeAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000023 /* NativeAudio.swift */; };
+		AA0000000000000000000014 /* VoiceStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000024 /* VoiceStudio.swift */; };
+		AA0000000000000000000015 /* MusicData.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000025 /* MusicData.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +34,12 @@
 		BB0000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BB0000000000000000000010 /* DualSenseHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualSenseHaptics.swift; sourceTree = "<group>"; };
 		BB0000000000000000000009 /* ParallelBlindness.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ParallelBlindness.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000000000000000000020 /* NativeGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGame.swift; sourceTree = "<group>"; };
+		BB0000000000000000000021 /* ChapterBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterBuilder.swift; sourceTree = "<group>"; };
+		BB0000000000000000000022 /* ChapterCatalogue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterCatalogue.swift; sourceTree = "<group>"; };
+		BB0000000000000000000023 /* NativeAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAudio.swift; sourceTree = "<group>"; };
+		BB0000000000000000000024 /* VoiceStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceStudio.swift; sourceTree = "<group>"; };
+		BB0000000000000000000025 /* MusicData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicData.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -61,6 +73,12 @@
 				BB0000000000000000000007 /* Assets.xcassets */,
 				BB0000000000000000000008 /* Info.plist */,
 				BB0000000000000000000010 /* DualSenseHaptics.swift */,
+				BB0000000000000000000020 /* NativeGame.swift */,
+				BB0000000000000000000021 /* ChapterBuilder.swift */,
+				BB0000000000000000000022 /* ChapterCatalogue.swift */,
+				BB0000000000000000000023 /* NativeAudio.swift */,
+				BB0000000000000000000024 /* VoiceStudio.swift */,
+				BB0000000000000000000025 /* MusicData.swift */,
 			);
 			path = ParallelBlindness;
 			sourceTree = "<group>";
@@ -149,6 +167,12 @@
 				AA0000000000000000000004 /* SpeechBridge.swift in Sources */,
 				AA0000000000000000000005 /* ImportManager.swift in Sources */,
 				AA0000000000000000000008 /* DualSenseHaptics.swift in Sources */,
+				AA0000000000000000000010 /* NativeGame.swift in Sources */,
+				AA0000000000000000000011 /* ChapterBuilder.swift in Sources */,
+				AA0000000000000000000012 /* ChapterCatalogue.swift in Sources */,
+				AA0000000000000000000013 /* NativeAudio.swift in Sources */,
+				AA0000000000000000000014 /* VoiceStudio.swift in Sources */,
+				AA0000000000000000000015 /* MusicData.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

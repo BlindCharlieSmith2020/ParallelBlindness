@@ -1,0 +1,70 @@
+import AVFoundation
+import Combine
+import Foundation
+
+/// Native expressive TTS casting: 14 characters, each with voice picker,
+/// pitch, rate, volume and test. Saved on device. No cloning; Charlie's
+/// WAV imports stay ship-empty slots.
+final class VoiceStudio: ObservableObject {
+    static let shared = VoiceStudio()
+
+    struct CharacterVoice: Codable {
+        var voiceID: String = ""
+        var pitch: Double = 1.0
+        var rate: Double = 1.0
+        var volume: Double = 1.0
+    }
+
+    static let characters = ["Narrator", "Charlie", "Parallel Charlie", "Aunty Treena",
+                             "Uncle Basil", "Michael", "Kara", "Saralee", "Tatare",
+                             "Chairman", "Caretaker", "Tash", "District Nurse", "Juniper"]
+
+    @Published var settings: [String: CharacterVoice] = [:]
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: "pb-voice-studio"),
+           let decoded = try? JSONDecoder().decode([String: CharacterVoice].self, from: data) {
+            settings = decoded
+        }
+        let presets: [String: (Double, Double)] = [
+            "Narrator": (0.95, 0.98), "Charlie": (1.0, 1.0), "Parallel Charlie": (1.08, 1.02),
+            "Aunty Treena": (1.12, 0.96), "Uncle Basil": (0.82, 0.9), "Michael": (1.05, 1.05),
+            "Kara": (1.18, 1.02), "Saralee": (1.1, 0.95), "Tatare": (1.2, 1.05),
+            "Chairman": (0.9, 0.94), "Caretaker": (0.85, 0.92), "Tash": (1.15, 1.06),
+            "District Nurse": (1.05, 0.97), "Juniper": (1.02, 1.0),
+        ]
+        for name in Self.characters where settings[name] == nil {
+            let preset = presets[name] ?? (1.0, 1.0)
+            settings[name] = CharacterVoice(pitch: preset.0, rate: preset.1)
+        }
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: "pb-voice-studio")
+        }
+    }
+
+    var availableVoices: [AVSpeechSynthesisVoice] {
+        let english = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
+        let order = ["en-NZ", "en-AU", "en-GB", "en-US"]
+        return english.sorted {
+            let a = order.firstIndex(of: $0.language) ?? 99
+            let b = order.firstIndex(of: $1.language) ?? 99
+            if a != b { return a < b }
+            return $0.name < $1.name
+        }
+    }
+
+    func speak(_ text: String, character: String) {
+        let key = Self.characters.contains(character) ? character : "Narrator"
+        let setting = settings[key] ?? CharacterVoice()
+        SpeechBridge.shared.speak(text: text, pitch: setting.pitch, rate: setting.rate,
+                                  volume: setting.volume,
+                                  voiceName: setting.voiceID.isEmpty ? nil : setting.voiceID)
+    }
+
+    func test(_ character: String) {
+        speak("\(character) here. Twice the awesomeness, ready when you are.", character: character)
+    }
+}
