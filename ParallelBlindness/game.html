@@ -221,7 +221,7 @@
   <p class="status" id="rpgStatus" role="status" aria-live="polite">Press Play RPG with voices. You start in Chapter One, in the bedroom, and walk the exact route yourself.</p>
   <h3 id="rpgRoomTitle">Chapter One — Bedroom</h3>
   <p id="rpgQuest" class="status"></p>
-  <div id="rpgPad" tabindex="0" role="application" aria-label="RPG movement pad. Arrow keys or W A S D move one tile. T talks, Enter interacts, E examines, L listens, M map.">
+  <div id="rpgPad" tabindex="0" role="application" aria-label="RPG movement pad. Arrow keys or W A S D move, hold to keep walking, Shift to run. Q and full stop turn in place. T talks, Enter interacts, E examines, L listens, M map, N main menu, G scan, B bag, Y shop, V save slots.">
     <pre id="rpgGrid" aria-label="RPG map grid"></pre>
   </div>
   <div class="controls" role="group" aria-label="RPG movement">
@@ -237,11 +237,31 @@
     <button type="button" id="rpgListenBtn">Listen</button>
     <button type="button" id="rpgMapBtn">Map</button>
     <button type="button" id="rpgPartyBtn">Party</button>
-    <button type="button" id="rpgInventoryBtn">Inventory</button>
+    <button type="button" id="rpgInventoryBtn">Bag / Inventory</button>
     <button type="button" id="rpgQuestsBtn">Quests</button>
     <button type="button" id="rpgStatsBtn">Stats</button>
-    <button type="button" id="rpgMenuBtn">Menu</button>
+    <button type="button" id="rpgMenuBtn">Main menu</button>
   </div>
+
+  <div class="controls" role="group" aria-label="Menus, scan, shop and saves">
+    <button type="button" id="rpgScanBtn">Scan — nearest first</button>
+    <button type="button" id="rpgShopBtn">Shop — buy and sell</button>
+    <button type="button" id="rpgSaveBtn">Save slots</button>
+    <button type="button" id="rpgRunBtn" aria-pressed="false">Hold to run: off</button>
+    <label><input type="checkbox" id="rpgStepToggle"> Announce step counter</label>
+  </div>
+  <div id="rpgMenuPanel" role="group" aria-label="Spoken menu. Arrow up and down wrap around, Enter chooses, Escape goes back."></div>
+  <div class="controls" role="group" aria-label="Export and import save JSON">
+    <button type="button" id="rpgExportBtn">Export save JSON</button>
+    <label>Import save JSON file
+      <input type="file" id="rpgImportFile" accept=".json,application/json" aria-label="Import save JSON file">
+    </label>
+    <button type="button" id="rpgImportBtn">Import save from text box</button>
+  </div>
+  <label>Save JSON text box
+    <textarea id="rpgSaveJson" rows="4" aria-label="Save JSON text box for export and import"></textarea>
+  </label>
+  <p class="hint">Movement pad keys: arrows or W A S D move (hold to keep walking; hold Shift, or turn on Hold to run, for faster repeat). Q turns left in place, full stop turns right in place — turning never moves you. T talk, Enter interact, E examine, L listen, M map, N main menu, G scan, B bag, Y shop, V save slots. In menus, arrow up and down wrap around, Enter chooses, Escape goes back.</p>
   <div id="rpgPanel" class="status" aria-live="polite">Menus open here: party, inventory, quests, stats, dialogue choices and events.</div>
   <p class="hint">Map key: @ you, # wall, D door, N person, * object, ! event, P portal. Surfaces: . carpet, , wood, : tiles, ~ grass, % bark chips, = concrete, - metal plate, r ramp boards.</p>
 </section>
@@ -4258,10 +4278,151 @@ function sound(kind){
  else if(kind==="event"){tone(523,.3,.18,0,"sine");tone(659,.3,.16,0,"sine",.18);tone(784,.45,.16,0,"sine",.36);}
  else if(kind==="portal"){tone(196,1.2,.16,0,"sine");tone(294,1.2,.12,0,"sine",.15);tone(392,1.2,.1,0,"sine",.3);}
 }
+
+/* PB-MANAMON-WALLS superseded by PB-SONAR-REFERENCE cardinal tones */
+var WALL_DIRS=["north","east","south","west"];
+var WALL_VEC={north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]};
+var WALL_TONES={north:{freq:220,pan:0,label:"north wall, 220 hertz"},south:{freq:146.83,pan:0,label:"south wall, 147 hertz"},west:{freq:440,pan:-.85,label:"west wall, 440 hertz, left ear"},east:{freq:880,pan:.85,label:"east wall, 880 hertz, right ear"}};
+var wallNodes={},wallSettings={on:true,volume:.8,range:8};
+try{var ws=JSON.parse(localStorage.getItem("pb-manamon-wall-settings")||"null");if(ws)wallSettings=Object.assign(wallSettings,ws);}catch(e){}
+function saveWallSettings(){try{localStorage.setItem("pb-manamon-wall-settings",JSON.stringify(wallSettings));}catch(e){}}
+function relativeDirs(){
+ var i=WALL_DIRS.indexOf(state.facing);if(i<0)i=1;
+ return{front:WALL_DIRS[i],right:WALL_DIRS[(i+1)%4],behind:WALL_DIRS[(i+2)%4],left:WALL_DIRS[(i+3)%4]};
+}
+function wallDistance(dir){
+ var v=WALL_VEC[dir];
+ for(var d=1;d<=20;d++){if(tile(state.x+v[0]*d,state.y+v[1]*d)==="#")return d;}
+ return 99;
+}
+function wallReadings(){
+ var out={};
+ WALL_DIRS.forEach(function(k){out[k]={dir:k,dist:wallDistance(k),freq:WALL_TONES[k].freq,pan:WALL_TONES[k].pan,label:WALL_TONES[k].label};});
+ return out;
+}
+function wallSummary(){
+ var r=wallReadings();
+ function one(k){return "("+r[k].label+") "+(r[k].dist>wallSettings.range?"beyond "+wallSettings.range+" steps":r[k].dist+(r[k].dist===1?" step":" steps")); }
+ return "Facing "+state.facing+". Manamon sonar walls: north "+one("north")+"; east "+one("east")+"; south "+one("south")+"; west "+one("west")+".";
+}
+function wallGain(dist){
+ if(!wallSettings.on||dist>wallSettings.range)return 0;
+ return wallSettings.volume*.17/Math.pow(Math.max(1,dist),.8);
+}
+function ensureWallNodes(){
+ if(!audio)return false;
+ WALL_DIRS.forEach(function(k){if(!wallNodes[k])wallNodes[k]=makeSonarNode(k);});
+ return true;
+}
+function updateWallTones(){
+ if(!audio||!ensureWallNodes())return;
+ var r=wallReadings(),t=audio.currentTime;
+ WALL_DIRS.forEach(function(k){
+  wallNodes[k].gain.gain.setTargetAtTime(wallGain(r[k].dist)*SONAR_TONES[k].rms,t,.06);
+  if(wallNodes[k].pan)wallNodes[k].pan.pan.setTargetAtTime(r[k].pan,t,.03);
+ });
+ var el=$("manamonWallStatus");if(el)el.textContent=wallSummary();updateLandWaterSonar();
+}
+function testWallTone(which){
+ started=true;ensureAudio();if(!audio)return;
+ var keys=which==="all"?WALL_DIRS:[which];
+ keys.forEach(function(k){
+  if(window.PBSonarBuffers[k]){var bs=audio.createBufferSource();bs.buffer=window.PBSonarBuffers[k];var g=audio.createGain();g.gain.value=Math.max(.08,wallSettings.volume*.5);var p=audio.createStereoPanner?audio.createStereoPanner():null;if(p){p.pan.value=SONAR_TONES[k].pan;bs.connect(g);g.connect(p);p.connect(audio.destination);}else{bs.connect(g);g.connect(audio.destination);}bs.start();bs.stop(audio.currentTime+1.6);}
+  else{tone(SONAR_TONES[k].freq,1.4,Math.max(.08,wallSettings.volume*.2*SONAR_TONES[k].rms),SONAR_TONES[k].pan,"sine");noise(1.4,SONAR_TONES[k].freq,.1,"bandpass");}
+ });
+ var msg=which==="all"?"All four Manamon wall sonars together: north 220, south 147, west 440 in your left ear, east 880 in your right ear."
+  :SONAR_TONES[which].label+".";
+ var el=$("manamonWallStatus");if(el)el.textContent=msg;status(msg);
+}
+function turn(delta){
+ started=true;ensureAudio();
+ var i=WALL_DIRS.indexOf(state.facing);if(i<0)i=1;
+ state.facing=WALL_DIRS[(i+delta+4)%4];
+ var msg="Turned "+(delta<0?"left":"right")+". "+wallSummary();
+ status(msg);panel(msg);speak("Facing "+state.facing+".");updateWallTones();render();
+}
+function bindWallSettings(){
+ var t=$("manamonWallToggle"),v=$("manamonWallVolume"),r=$("manamonWallRange");
+ if(t){t.checked=!!wallSettings.on;t.addEventListener("change",function(){wallSettings.on=t.checked;saveWallSettings();ensureAudio();updateWallTones();status("Manamon sonar "+(wallSettings.on?"on: north 220, south 147, west 440 left, east 880 right.":"off."));});}
+ if(v){v.value=wallSettings.volume;v.addEventListener("input",function(){wallSettings.volume=parseFloat(v.value);saveWallSettings();ensureAudio();updateWallTones();});}
+ if(r){r.value=String(wallSettings.range);r.addEventListener("change",function(){wallSettings.range=parseInt(r.value,10)||8;saveWallSettings();ensureAudio();updateWallTones();status(wallSummary());});}
+ document.querySelectorAll("[data-wall-test]").forEach(function(b){b.addEventListener("click",function(){testWallTone(b.getAttribute("data-wall-test"));});});
+ var tl=$("rpgTurnLeftBtn"),tr=$("rpgTurnRightBtn");
+ if(tl)tl.addEventListener("click",function(){turn(-1);});
+ if(tr)tr.addEventListener("click",function(){turn(1);});
+}
+
+/* PB-SONAR-REFERENCE: cardinal Manamon sonar matched to Charlie WAV analysis; ship-empty imports override */
+window.PBSonarBuffers=window.PBSonarBuffers||{};
+var SONAR_TONES={north:{freq:220,pan:0,rms:1,am:5.6,label:"north wall, 220 hertz"},south:{freq:146.83,pan:0,rms:1,am:3.8,label:"south wall, 147 hertz"},west:{freq:440,pan:-.85,rms:.83,am:9,label:"west wall, 440 hertz, left ear"},east:{freq:880,pan:.85,rms:.8,am:9.1,label:"east wall, 880 hertz, right ear"}};
+var sonarNoiseBuf=null,landWaterNodes={};
+function sonarNoiseBuffer(){if(sonarNoiseBuf)return sonarNoiseBuf;var len=audio.sampleRate*2;sonarNoiseBuf=audio.createBuffer(1,len,audio.sampleRate);var d=sonarNoiseBuf.getChannelData(0),last=0;for(var i=0;i<len;i++){var w=Math.random()*2-1;last=(last+.02*w)/1.02;d[i]=(w*.55+last*2.2)*.7;}return sonarNoiseBuf;}
+function makeSonarNode(kind){
+ var g=audio.createGain();g.gain.value=0;var p=audio.createStereoPanner?audio.createStereoPanner():null;
+ if(p){p.pan.value=SONAR_TONES[kind].pan;g.connect(p);p.connect(audio.destination);}else g.connect(audio.destination);
+ var srcs=[];
+ if(window.PBSonarBuffers[kind]){var bs=audio.createBufferSource();bs.buffer=window.PBSonarBuffers[kind];bs.loop=true;bs.connect(g);bs.start();srcs.push(bs);}
+ else{
+  var o=audio.createOscillator();o.type="sine";o.frequency.value=SONAR_TONES[kind].freq;
+  var og=audio.createGain();og.gain.value=.72;o.connect(og);og.connect(g);o.start();srcs.push(o);
+  var ns=audio.createBufferSource();ns.buffer=sonarNoiseBuffer();ns.loop=true;
+  var f=audio.createBiquadFilter();f.type="bandpass";f.frequency.value=SONAR_TONES[kind].freq;f.Q.value=7;
+  var ng=audio.createGain();ng.gain.value=.5;ns.connect(f);f.connect(ng);ng.connect(g);ns.start();srcs.push(ns);
+  var lfo=audio.createOscillator();lfo.frequency.value=SONAR_TONES[kind].am;var lg=audio.createGain();lg.gain.value=.16;lfo.connect(lg);lg.connect(g.gain);lfo.start();srcs.push(lfo);
+ }
+ return{gain:g,pan:p,srcs:srcs};
+}
+function rebuildSonarNodes(){Object.keys(wallNodes).forEach(function(k){try{wallNodes[k].srcs.forEach(function(s){s.stop();});}catch(e){}});wallNodes={};Object.keys(landWaterNodes).forEach(function(k){try{landWaterNodes[k].srcs.forEach(function(s){s.stop();});}catch(e){}});landWaterNodes={};if(audio){updateWallTones();updateLandWaterSonar();}}
+function updateLandWaterSonar(){
+ if(!audio)return;var onEl=$("sonarLandWaterToggle"),on=!onEl||onEl.checked;
+ var surf=surfaceAt(state.x,state.y),roomName=room().name.toLowerCase();
+ var isWater=/water|pool|beach|river|lake|sea/.test(roomName)||surf==="water";
+ var isLand=!isWater&&["grass","bark chips","concrete"].indexOf(surf)>=0;
+ ["land","water"].forEach(function(kind){
+  if(!landWaterNodes[kind]){
+   var g=audio.createGain();g.gain.value=0;g.connect(audio.destination);var srcs=[];
+   if(window.PBSonarBuffers[kind]){var bs=audio.createBufferSource();bs.buffer=window.PBSonarBuffers[kind];bs.loop=true;bs.connect(g);bs.start();srcs.push(bs);}
+   else{var ns=audio.createBufferSource();ns.buffer=sonarNoiseBuffer();ns.loop=true;var f=audio.createBiquadFilter();
+    if(kind==="land"){f.type="bandpass";f.frequency.value=10200;f.Q.value=.7;}
+    else{f.type="bandpass";f.frequency.value=1150;f.Q.value=1.1;var lfo=audio.createOscillator();lfo.frequency.value=.37;var lg=audio.createGain();lg.gain.value=420;lfo.connect(lg);lg.connect(f.frequency);lfo.start();srcs.push(lfo);}
+    ns.connect(f);f.connect(g);ns.start();srcs.push(ns);}
+   landWaterNodes[kind]={gain:g,srcs:srcs};
+  }
+  var target=(!on||!wallSettings.on)?0:((kind==="water"&&isWater)||(kind==="land"&&isLand))?wallSettings.volume*(kind==="land"?.055:.075):0;
+  landWaterNodes[kind].gain.gain.setTargetAtTime(target,audio.currentTime,.25);
+ });
+}
+function testLandWater(kind){started=true;ensureAudio();if(!audio)return;
+ if(window.PBSonarBuffers[kind]){var bs=audio.createBufferSource();bs.buffer=window.PBSonarBuffers[kind];var g=audio.createGain();g.gain.value=wallSettings.volume*.8;bs.connect(g);g.connect(audio.destination);bs.start();bs.stop(audio.currentTime+2);}
+ else if(kind==="land")noise(1.2,10200,.14,"bandpass");
+ else{noise(2,1150,.16,"bandpass");[786,1062,1300,1632].forEach(function(f,i){tone(f,.35,.05,0,"sine",i*.42);});}
+ var msg=kind==="land"?"Land sonar: high hiss, about ten kilohertz.":"Water sonar: bubbly, low kilohertz chirps.";
+ status(msg);var el=$("manamonWallStatus");if(el)el.textContent=msg;}
+function bindSonarImport(){
+ var inp=$("sonarImport"),st=$("sonarImportStatus");
+ document.querySelectorAll("[data-sonar-test]").forEach(function(b){b.addEventListener("click",function(){testLandWater(b.getAttribute("data-sonar-test"));});});
+ var lw=$("sonarLandWaterToggle");if(lw)lw.addEventListener("change",function(){ensureAudio();updateLandWaterSonar();status("Land and water sonar "+(lw.checked?"on.":"off."));});
+ if(inp)inp.addEventListener("change",function(){
+  ensureAudio();if(!audio||!inp.files.length)return;var done=[],failed=[],pending=inp.files.length;
+  Array.prototype.forEach.call(inp.files,function(file){
+   var name=file.name.toLowerCase().replace(/\.wav$/,""),slot=name.replace(/^wall_/,"");
+   if(["north","east","south","west","land","water"].indexOf(slot)<0){failed.push(file.name+" (name not recognised)");if(--pending===0)finish();return;}
+   file.arrayBuffer().then(function(buf){return audio.decodeAudioData(buf);}).then(function(decoded){
+    window.PBSonarBuffers[slot]=decoded;done.push(slot+" ("+decoded.duration.toFixed(2)+" seconds)");
+   }).catch(function(){failed.push(file.name+" (could not decode)");}).then(function(){if(--pending===0)finish();});
+  });
+  function finish(){rebuildSonarNodes();var msg="Imported sonar override: "+(done.join(", ")||"none")+"."+(failed.length?" Failed: "+failed.join(", ")+".":"")+" Imported WAVs now override generated sonar for this session.";
+   if(st)st.textContent=msg;status(msg);}
+ });
+ var clear=$("sonarImportClear");if(clear)clear.addEventListener("click",function(){window.PBSonarBuffers={};rebuildSonarNodes();var msg="Imported sonar WAVs cleared. Generated Manamon sonar is playing again.";if(st)st.textContent=msg;status(msg);});
+}
+
+window.PBManamonWalls={readings:wallReadings,summary:wallSummary,test:testWallTone,turn:turn,tones:SONAR_TONES};
 function beacons(){
- if(!audio)return;var e=entities(),d=nearest(e.doors),o=nearest(e.objects);
+ if(!audio)return;var e=entities(),d=nearest(e.doors),o=nearest(e.objects),n=nearest(e.npcs);
  if(d)tone(660+Math.max(0,8-dist(d))*45,.16,Math.min(.2,.16/Math.max(1,dist(d))),Math.max(-1,Math.min(1,(d.x-state.x)/5)),"sine");
  if(o)setTimeout(function(){tone(1046,.14,Math.min(.12,.09/Math.max(1,dist(o))),Math.max(-1,Math.min(1,(o.x-state.x)/5)),"sine");},260);
+ if(n)setTimeout(function(){tone(587,.15,Math.min(.1,.08/Math.max(1,dist(n))),Math.max(-1,Math.min(1,(n.x-state.x)/5)),"triangle");},520);
  updateWallTones();
 }
 function nearestWall(){var best=99,r=room();r.grid.forEach(function(row,y){row.split("").forEach(function(ch,x){if(ch==="#")best=Math.min(best,Math.abs(x-state.x)+Math.abs(y-state.y));});});return best;}
@@ -4277,13 +4438,14 @@ function render(){
 }
 function advanceQuest(reason){
  var c=chapter();if(state.quest<c.quest.length)state.quest++;
+ ensureMechanicsState();state.hugs+=8;
  state.stats.steadiness=Math.min(100,state.stats.steadiness+2);state.stats.love=Math.min(100,state.stats.love+2);
  if(state.quest>=c.quest.length&&!state.completed[state.chapter]){
   state.completed[state.chapter]=true;unlockNext();
   if(state.inventory.indexOf(c.keepsake)<0)state.inventory.push(c.keepsake);
   panel("Chapter "+state.chapter+" RPG quest complete. Keepsake earned: "+c.keepsake+". Chapter "+Math.min(10,state.chapter+1)+" unlocked in story order.");
   sound("event");
- }else panel(reason+" Quest updated: "+(c.quest[state.quest]||"complete")+".");
+ }else panel(reason+" Quest updated: "+(c.quest[state.quest]||"complete")+". Earned 8 hugs, total "+state.hugs+".");
  render();
 }
 function enterRoom(index,x,y,label){
@@ -4293,9 +4455,10 @@ function enterRoom(index,x,y,label){
  status(msg);speak(msg);render();advanceQuest(msg);
 }
 function move(dir){
+ if(menuState||battleState){status("Finish the open menu first — arrow up and down choose, Enter selects, Escape goes back.");return;}
  started=true;ensureAudio();state.facing=dir;
  var dx=dir==="east"?1:dir==="west"?-1:0,dy=dir==="south"?1:dir==="north"?-1:0,nx=state.x+dx,ny=state.y+dy,ch=tile(nx,ny);
- if(ch==="#"){sound("wall");updateWallTones();status("Bump. Wall in front of you, to the "+dir+" in "+room().name+" — Manamon sonar tone for that cardinal wall, loud and close. "+wallSummary());render();return;}
+ if(ch==="#"){stopHold();sound("wall");updateWallTones();status("Bump. Wall in front of you, to the "+dir+" in "+room().name+" — Manamon sonar tone for that cardinal wall, loud and close. "+wallSummary());render();return;}
  var e=entities(),door=e.doors.filter(function(d){return d.x===nx&&d.y===ny;})[0];
  if(door&&door.data){enterRoom(door.data.room,door.data.x,door.data.y,door.data.label);return;}
  state.x=nx;state.y=ny;state.steps++;footstep(surfaceAt(nx,ny));
@@ -4303,13 +4466,14 @@ function move(dir){
  var msg="Moved "+dir+" on "+surfaceAt(nx,ny)+" in "+room().name+".";
  if(here.length)msg+=" Here: "+here.map(function(a){return a.data?a.data.name:"something";}).join(", ")+". Press Talk or Interact.";
  if(state.steps%18===0){var ev=["A hug finds you mid-route.","Eeffoc smell drifts past. Body comfort rises.","A kind event: someone smiles and says, keep going, Charlie.","Portal hum, soft and steady, somewhere behind the day."][Math.floor(state.steps/18)%4];msg+=" Event: "+ev;state.stats.body=Math.min(100,state.stats.body+1);sound("event");}
- status(msg+" "+wallSummary());updateWallTones();render();
+ if(state.settings&&state.settings.stepAnnounce)msg+=" Step "+state.steps+".";
+ status(msg+" "+wallSummary());updateWallTones();render();afterStep();
 }
 function talk(){
  started=true;ensureAudio();var e=entities(),n=nearest(e.npcs);
  if(!n||dist(n)>2||!n.data){panel("No one close enough to talk to. Listen for people beacons, then walk nearer.");return;}
  sound("npc");var key=state.chapter+":"+state.room+":"+n.data.name;
- panel(n.data.name+": “"+n.data.line+"”  Choices: press Talk again to hug, Interact to ask more, or keep walking.");
+ panel(n.data.name+": “"+n.data.line+"”  Choices: press Talk again to hug, Interact to ask more, or keep walking."+(shopType()?" This is a shop: press Shop, or Y on the movement pad, to buy and sell with hugs.":""));
  speak(n.data.name+". "+n.data.line);
  if(!state.talked[key]){state.talked[key]=true;advanceQuest("Talked to "+n.data.name+".");}
  else{state.stats.love=Math.min(100,state.stats.love+1);render();}
@@ -4337,9 +4501,9 @@ function listen(){ensureAudio();beacons();var e=entities(),d=nearest(e.doors),o=
  panel("Listen: "+wallSummary()+" Door beacon "+(d?dist(d)+" steps "+bearing(d):"none")+". Object hum "+(o&&o.data?o.data.name+" "+dist(o)+" steps "+bearing(o):"none")+". Person beacon "+(n&&n.data?n.data.name+" "+dist(n)+" steps "+bearing(n):"none")+". Surface "+surfaceAt(state.x,state.y)+".");}
 function menu(kind){
  if(kind==="party")panel("Party: Charlie, Parallel Charlie"+(state.chapter>=2?", Aunty Treena":"")+(state.chapter>=3?", Michael; Kara in the family circle":"")+(state.chapter>=9?", District Nurse visiting":"")+(state.chapter>=10?", Juniper on the phone":"")+". Nobody walks alone.");
- else if(kind==="inventory")panel("Inventory: "+(state.inventory.length?state.inventory.join(", "):"empty — explore objects and finish quests")+".");
+ else if(kind==="inventory"){ensureMechanicsState();panel("Bag: "+(bagEntries().map(function(n){return n+" ×"+state.bag[n];}).join(", ")||"empty")+". Keepsakes: "+(state.inventory.join(", ")||"none yet")+". Hugs: "+state.hugs+".");}
  else if(kind==="quests")panel("Quests — Chapter "+state.chapter+": "+chapter().quest.map(function(q,i){return (i<state.quest?"✓ ":"")+q;}).join(" → ")+".");
- else if(kind==="stats")panel("Stats: Steadiness "+state.stats.steadiness+", Courage "+state.stats.courage+", Love for life "+state.stats.love+", Body comfort "+state.stats.body+". No game over, ever.");
+ else if(kind==="stats")panel(statsText()+" Steadiness "+state.stats.steadiness+", Courage "+state.stats.courage+", Love for life "+state.stats.love+", Body comfort "+state.stats.body+". No game over, ever.");
  else panel("Menu: Move with buttons, arrows or WASD. Talk, Interact/enter, Examine, Listen, Map, Party, Inventory, Quests, Stats. Chapters unlock in story order; buildings have separate interiors.");
 }
 function buildChapterSelect(){
@@ -4354,8 +4518,615 @@ function startChapter(n){
  var msg="Chapter "+n+": "+chapter().title+". "+room().name+". Quest: "+chapter().quest[0]+". Walk tile by tile.";
  status(msg);speak(msg);panel("Explore first. Doors enter separate interiors. Talk to people, interact with objects and events, check Party, Inventory, Quests and Stats any time.");
 }
+
+/* PB-MANAMON-MECHANICS: original gentle RPG systems — spoken wrap-around menus,
+   hugs currency and shops, kind encounters, scan list, 3 save slots plus
+   export/import JSON, hold-to-run and step counter. No copyrighted assets or
+   text; ship-empty imports unchanged. */
+var menuState=null,battleState=null,holdTimer=null,holdDelay=null,holdDir=null,holdMoved=false,encounterCooldown=0;
+var ITEMS={
+ "Sugar-free drink":{price:12,hp:0,energy:10,desc:"Cold, fizzy, sugar-free. Restores 10 energy."},
+ "Sugar-free gum":{price:6,hp:0,energy:4,desc:"Minty and sugar-free. Restores 4 energy."},
+ "Water bottle":{price:8,hp:0,energy:8,desc:"Plain water, exactly right. Restores 8 energy."},
+ "Eeffoc refill":{price:15,hp:6,energy:10,desc:"Warm eeffoc. Restores 6 health and 10 energy."},
+ "Toast snack":{price:10,hp:8,energy:2,desc:"Buttered toast. Restores 8 health."},
+ "Warm hug token":{price:20,hp:10,energy:10,desc:"A token for one very good hug. Restores 10 health and 10 energy."},
+ "Blank soundfont card":{price:80,hp:0,energy:0,desc:"Ship-empty: import your own soundfont onto it. Nothing bundled."},
+ "Headphones cushion":{price:45,hp:0,energy:6,desc:"Soft cushion, kinder listening. Restores 6 energy."},
+ "USB-C cable":{price:30,hp:0,energy:0,desc:"A sturdy USB-C cable for charging adventures."},
+ "Watch strap":{price:60,hp:0,energy:4,desc:"A comfortable watch strap. Restores 4 energy."},
+ "Battery pack":{price:55,hp:0,energy:12,desc:"Charged and ready. Restores 12 energy."}
+};
+var SHOP_CATALOGS={
+ supermarket:{name:"Supermarket",items:["Sugar-free drink","Sugar-free gum","Water bottle","Eeffoc refill","Toast snack","Warm hug token"]},
+ electronics:{name:"Noel Leeming",items:["Blank soundfont card","Headphones cushion","USB-C cable","Watch strap","Battery pack","Warm hug token"]}
+};
+var CREATURES=[
+ {name:"Worry Sprite",hp:18,line:"What if everything goes wrong at once?",keepsake:"Calm Pebble"},
+ {name:"Grumble Puff",hp:22,line:"Everything is too loud and too much.",keepsake:"Soft Feather"},
+ {name:"Lonely Echo",hp:16,line:"Hello? Hello? Is anyone kind out there?",keepsake:"Kind Echo Card"},
+ {name:"Tired Foglet",hp:20,line:"So sleepy. So very, very sleepy.",keepsake:"Restful Leaf"},
+ {name:"Shy Shadow",hp:15,line:"Please do not look at me. Please do not leave, either.",keepsake:"Brave Button"}
+];
+var MOVES=[
+ {name:"Warm Hug",power:7,energy:3,desc:"Parallel Charlie joins in. The worry melts a little."},
+ {name:"Kind Word",power:5,energy:2,desc:"One true, kind sentence, aimed gently."},
+ {name:"Eeffoc Offer",power:6,energy:4,desc:"Warm eeffoc, offered with both hands."},
+ {name:"Brave Breath",power:4,energy:0,desc:"Breathe in courage, breathe out calm. Costs no energy."}
+];
+function ensureMechanicsState(){
+ if(typeof state.hugs!=="number"||isNaN(state.hugs))state.hugs=150;
+ if(!state.bag||typeof state.bag!=="object")state.bag={"Water bottle":2,"Sugar-free gum":1};
+ if(!state.settings||typeof state.settings!=="object")state.settings={};
+ if(state.settings.stepAnnounce===undefined)state.settings.stepAnnounce=false;
+ if(state.settings.encounters===undefined)state.settings.encounters=true;
+ if(state.settings.run===undefined)state.settings.run=false;
+ if(!state.party||typeof state.party!=="object")state.party={};
+ [["charlie","Charlie"],["parallel","Parallel Charlie"]].forEach(function(pair){
+  var p=state.party[pair[0]];
+  if(!p||typeof p!=="object")p=state.party[pair[0]]={name:pair[1],level:1,xp:0,hp:30,maxHp:30,energy:20,maxEnergy:20};
+  if(!p.name)p.name=pair[1];
+  ["level","xp","hp","maxHp","energy","maxEnergy"].forEach(function(k){if(typeof p[k]!=="number"||isNaN(p[k]))p[k]={level:1,xp:0,hp:30,maxHp:30,energy:20,maxEnergy:20}[k];});
+ });
+ if(typeof state.encountersWon!=="number")state.encountersWon=0;
+ return state;
+}
+function haptic(style){try{if(window.PBHaptics)window.PBHaptics.play(style,true);}catch(e){}}
+function announceAll(msg){status(msg);panel(msg);speak(msg);}
+function loudError(msg){
+ ensureAudio();tone(140,.35,.3,0,"square");tone(110,.45,.3,0,"square",.18);haptic("error");
+ announceAll("Error: "+msg);
+}
+function partyLine(key){
+ var p=ensureMechanicsState().party[key];
+ return p.name+", level "+p.level+", health "+p.hp+" of "+p.maxHp+", energy "+p.energy+" of "+p.maxEnergy+", experience "+p.xp+" of "+(p.level*30)+" to next level";
+}
+/* ---- spoken wrap-around menu system ---- */
+function openMenu(title,items,back,startIndex){
+ ensureMechanicsState();
+ menuState={title:title,items:items.filter(Boolean),index:0,back:back||null};
+ if(startIndex&&menuState.items.length)menuState.index=((startIndex%menuState.items.length)+menuState.items.length)%menuState.items.length;
+ renderMenu(true);
+}
+function renderMenu(announce){
+ var c=$("rpgMenuPanel");if(!c||!menuState)return;
+ c.innerHTML="";
+ var h=document.createElement("h4");h.textContent=menuState.title;c.appendChild(h);
+ menuState.items.forEach(function(item,i){
+  var b=document.createElement("button");b.type="button";b.textContent=item.label;
+  b.setAttribute("aria-label",item.label+", "+(i+1)+" of "+menuState.items.length);
+  if(i===menuState.index)b.setAttribute("aria-current","true");
+  b.addEventListener("click",function(){if(menuState){menuState.index=i;selectMenuItem();}});
+  b.addEventListener("focus",function(){if(menuState)menuState.index=i;});
+  c.appendChild(b);
+ });
+ var buttons=c.querySelectorAll("button"),cur=buttons[menuState.index];
+ if(cur&&cur.focus)cur.focus();
+ if(menuState.items.length){
+  var msg=menuState.title+". "+(menuState.index+1)+" of "+menuState.items.length+": "+menuState.items[menuState.index].label;
+  status(msg);if(announce)speak(msg);
+ }
+}
+function moveMenu(delta){
+ if(!menuState||!menuState.items.length)return;
+ var n=menuState.items.length;
+ menuState.index=((menuState.index+delta)%n+n)%n;
+ ensureAudio();tone(440+menuState.index*60,.09,.12,0,"triangle");
+ renderMenu(true);
+}
+function selectMenuItem(){
+ if(!menuState)return;
+ var item=menuState.items[menuState.index];if(!item)return;
+ haptic("choice");
+ if(item.action)item.action();
+}
+function closeMenu(msg){
+ menuState=null;
+ var c=$("rpgMenuPanel");if(c)c.innerHTML="Menu closed.";
+ var pad=$("rpgPad");if(pad&&pad.focus)pad.focus();
+ if(msg)announceAll(msg);
+ render();
+}
+function backMenu(){
+ if(menuState&&menuState.back)menuState.back();
+ else closeMenu("Menu closed. Back to exploring "+room().name+".");
+}
+function handleMenuKey(e){
+ if(!menuState)return false;
+ var k=e.key.toLowerCase();
+ if(k==="arrowdown"||k==="s"){e.preventDefault();moveMenu(1);return true;}
+ if(k==="arrowup"||k==="w"){e.preventDefault();moveMenu(-1);return true;}
+ if(k==="home"){e.preventDefault();menuState.index=0;renderMenu(true);return true;}
+ if(k==="end"){e.preventDefault();menuState.index=menuState.items.length-1;renderMenu(true);return true;}
+ if(k==="enter"||k===" "){e.preventDefault();selectMenuItem();return true;}
+ if(k==="escape"||k==="backspace"){e.preventDefault();backMenu();return true;}
+ return false;
+}
+function detailMenu(title,text,back){
+ openMenu(title,[
+  {label:"Back",action:function(){if(back)back();else closeMenu();}},
+  {label:"Close menu",action:function(){closeMenu("Menu closed. Back to exploring "+room().name+".");}}
+ ],back);
+ panel(text);speak(text);
+}
+function openMainMenu(){
+ ensureMechanicsState();
+ openMenu("Main menu — "+state.hugs+" hugs, step "+state.steps,[
+  {label:"Party — Charlie and Parallel Charlie",action:openPartyMenu},
+  {label:"Bag — use items, see keepsakes",action:function(){openBagMenu(false);}},
+  {label:"Quests",action:function(){detailMenu("Quests","Quests — Chapter "+state.chapter+": "+chapter().quest.map(function(q,i){return (i<state.quest?"Done: ":"")+q;}).join(". ")+".",openMainMenu);}},
+  {label:"Stats",action:function(){detailMenu("Stats",statsText(),openMainMenu);}},
+  {label:"Scan — doors, people and objects, nearest first",action:function(){openScan(openMainMenu);}},
+  {label:"Shop — buy and sell with hugs",action:function(){openShop(openMainMenu);}},
+  {label:"Save — 3 slots, continue, export and import",action:function(){openSaveMenu(openMainMenu);}},
+  {label:"Settings",action:openSettingsMenu},
+  {label:"Close menu",action:function(){closeMenu("Menu closed. Back to exploring "+room().name+".");}}
+ ],null);
+}
+function statsText(){
+ ensureMechanicsState();
+ return "Stats: "+partyLine("charlie")+". "+partyLine("parallel")+". Hugs: "+state.hugs+". Steps walked: "+state.steps+". Gentle encounters soothed: "+state.encountersWon+". Steadiness "+state.stats.steadiness+", Courage "+state.stats.courage+", Love for life "+state.stats.love+", Body comfort "+state.stats.body+". No game over, ever.";
+}
+function openPartyMenu(){
+ ensureMechanicsState();
+ openMenu("Party",[
+  {label:partyLine("charlie"),action:function(){detailMenu("Charlie",partyLine("charlie")+". Compassion moves: "+MOVES.map(function(m){return m.name+" (power "+m.power+", energy "+m.energy+")";}).join(", ")+".",openPartyMenu);}},
+  {label:partyLine("parallel"),action:function(){detailMenu("Parallel Charlie",partyLine("parallel")+". He hugs first and asks questions later, kindly.",openPartyMenu);}},
+  {label:"Back to main menu",action:openMainMenu},
+  {label:"Close menu",action:function(){closeMenu("Menu closed.");}}
+ ],openMainMenu);
+}
+function bagEntries(){
+ ensureMechanicsState();
+ return Object.keys(state.bag).filter(function(n){return state.bag[n]>0;}).sort();
+}
+function openBagMenu(inBattle){
+ ensureMechanicsState();
+ var items=bagEntries().map(function(name){
+  var d=ITEMS[name]||{desc:"A keepsake from exploring."};
+  return{label:name+" ×"+state.bag[name]+" — "+d.desc+" Use",action:function(){useItem(name,inBattle);}};
+ });
+ if(!items.length)items.push({label:"Bag is empty — buy supplies at the supermarket or Noel Leeming",action:function(){openBagMenu(inBattle);loudError("Your bag is empty. Shops are in the supermarket and Noel Leeming rooms.");}});
+ items.push({label:"Keepsakes: "+(state.inventory.length?state.inventory.join(", "):"none yet"),action:function(){detailMenu("Keepsakes","Keepsakes cannot be used up or sold: "+(state.inventory.length?state.inventory.join(", "):"none yet — finish quests and soothe encounters")+".",function(){openBagMenu(inBattle);});}});
+ items.push({label:inBattle?"Back to encounter":"Back to main menu",action:function(){if(inBattle)openBattleMenu();else openMainMenu();}});
+ items.push({label:"Close menu",action:function(){if(inBattle){openBattleMenu();loudError("You are in a gentle encounter. Choose Fight, Item, Talk or Run.");}else closeMenu("Menu closed.");}});
+ openMenu("Bag — "+state.hugs+" hugs",items,function(){if(inBattle)openBattleMenu();else openMainMenu();});
+}
+function useItem(name,inBattle){
+ ensureMechanicsState();
+ var d=ITEMS[name];
+ if(!d||!(state.bag[name]>0)){openBagMenu(inBattle);loudError("You do not have any "+name+" in your bag.");return;}
+ if(!d.hp&&!d.energy){detailMenu(name,name+": "+d.desc+" It stays in your bag, ready for its job.",function(){openBagMenu(inBattle);});return;}
+ openMenu("Use "+name+" on whom?",["charlie","parallel"].map(function(key){
+  return{label:partyLine(key),action:function(){
+   var p=state.party[key];
+   if(p.hp>=p.maxHp&&p.energy>=p.maxEnergy){openBagMenu(inBattle);loudError(p.name+" is already full of health and energy. The "+name+" stays in your bag.");return;}
+   state.bag[name]--;if(state.bag[name]<=0)delete state.bag[name];
+   p.hp=Math.min(p.maxHp,p.hp+d.hp);p.energy=Math.min(p.maxEnergy,p.energy+d.energy);
+   sound("object");haptic("success");
+   var msg="Used "+name+" on "+p.name+". "+partyLine(key)+".";
+   if(inBattle&&battleState){announceAll(msg);creatureTurn(msg);}
+   else{announceAll(msg);openBagMenu(false);}
+   render();
+  }};
+ }).concat([{label:"Back to bag",action:function(){openBagMenu(inBattle);}}]),
+ function(){openBagMenu(inBattle);});
+}
+function openSettingsMenu(startIndex){
+ ensureMechanicsState();
+ function tog(label,get,set){
+  return{label:label+": "+(get()?"on":"off")+" — choose to turn "+(get()?"off":"on"),action:function(){
+   set(!get());syncMechanicsControls();render();
+   announceAll(label+" "+(get()?"on":"off")+".");
+   openSettingsMenu(menuState?menuState.index:0);
+  }};
+ }
+ openMenu("Settings",[
+  tog("Announce step counter",function(){return state.settings.stepAnnounce;},function(v){state.settings.stepAnnounce=v;}),
+  tog("Gentle encounters in park and back yard",function(){return state.settings.encounters;},function(v){state.settings.encounters=v;}),
+  tog("Hold to run, faster repeat",function(){return state.settings.run;},function(v){state.settings.run=v;}),
+  tog("Manamon sonar",function(){return wallSettings.on;},function(v){wallSettings.on=v;saveWallSettings();var t=$("manamonWallToggle");if(t)t.checked=v;ensureAudio();updateWallTones();}),
+  {label:"Back to main menu",action:openMainMenu},
+  {label:"Close menu",action:function(){closeMenu("Menu closed.");}}
+ ],openMainMenu,startIndex||0);
+}
+/* ---- scan: beacon list sorted by distance ---- */
+function scanList(){
+ var e=entities(),out=[];
+ function add(type,list,nameFn){list.forEach(function(a){out.push({type:type,name:nameFn(a),x:a.x,y:a.y,dist:dist(a),bearing:bearing(a)});});}
+ add("Door",e.doors,function(a){return a.data?a.data.label:"door";});
+ add("Person",e.npcs,function(a){return a.data?a.data.name:"person";});
+ add("Object",e.objects,function(a){return a.data?a.data.name:"object";});
+ add("Event",e.events,function(a){return a.data?a.data.name:"event";});
+ var order={Door:0,Person:1,Object:2,Event:3};
+ out.sort(function(a,b){return a.dist-b.dist||order[a.type]-order[b.type];});
+ return out;
+}
+function scanBeacon(entry){
+ ensureAudio();
+ var pan=Math.max(-1,Math.min(1,(entry.x-state.x)/5));
+ if(entry.type==="Door"){tone(660,.16,.2,pan,"sine");tone(990,.2,.2,pan,"sine",.2);}
+ else if(entry.type==="Person"){tone(659,.16,.16,pan,"triangle");tone(784,.22,.14,pan,"triangle",.16);}
+ else if(entry.type==="Object"){tone(1046,.18,.16,pan,"sine");}
+ else{tone(523,.2,.16,pan,"sine");tone(784,.26,.14,pan,"sine",.18);}
+}
+function openScan(back){
+ var list=scanList();
+ var summary="Scan of "+room().name+", nearest first: "+list.map(function(en,i){
+  return (i+1)+". "+en.type+": "+en.name+", "+en.dist+(en.dist===1?" step ":" steps ")+en.bearing;
+ }).join("; ")+". Doors have a distinct two-tone beacon loop.";
+ var items=list.map(function(en,i){
+  return{label:en.type+": "+en.name+" — "+en.dist+(en.dist===1?" step ":" steps ")+en.bearing,action:function(){
+   scanBeacon(en);
+   announceAll(en.type+": "+en.name+", "+en.dist+(en.dist===1?" step ":" steps ")+en.bearing+". "+(en.type==="Door"?"Door beacon: two tones, low then high.":""));
+   if(menuState){menuState.index=i;renderMenu(false);}
+  }};
+ });
+ items.push({label:"Back",action:function(){if(back)back();else closeMenu("Menu closed.");}});
+ items.push({label:"Close menu",action:function(){closeMenu("Menu closed. Back to exploring "+room().name+".");}});
+ openMenu("Scan — nearest first",items,back||null);
+ panel(summary);speak(summary);
+}
+/* ---- hugs currency and shops ---- */
+function shopType(){
+ var n=room().name.toLowerCase();
+ if(/noel leeming/.test(n))return"electronics";
+ if(/supermarket|woolworths/.test(n))return"supermarket";
+ return null;
+}
+function openShop(back){
+ ensureMechanicsState();
+ var t=shopType();
+ if(!t){if(back)back();loudError("No shop here in "+room().name+". Shops are in the supermarket and Noel Leeming rooms. You have "+state.hugs+" hugs.");return;}
+ var shop=SHOP_CATALOGS[t];
+ openMenu(shop.name+" shop — you have "+state.hugs+" hugs",[
+  {label:"Buy",action:function(){openBuyMenu(t,back);}},
+  {label:"Sell from your bag",action:function(){openSellMenu(t,back);}},
+  {label:"Back",action:function(){if(back)back();else closeMenu("Menu closed.");}},
+  {label:"Close menu",action:function(){closeMenu("Menu closed. Back to exploring "+room().name+".");}}
+ ],back||null);
+ panel(shop.name+" shop. One hug to the dollar. You have "+state.hugs+" hugs. Buy, or sell from your bag.");
+}
+function quantityMenu(title,maxQty,unitPrice,onChoose,back){
+ var qtys=[1,2,5,10].filter(function(q){return q<=maxQty;});
+ if(maxQty>10)qtys.push(maxQty);
+ if(!qtys.length)qtys=[1];
+ openMenu(title,qtys.map(function(q){
+  return{label:q+" for "+(q*unitPrice)+" hugs",action:function(){onChoose(q);}};
+ }).concat([{label:"Back",action:back}]),back);
+}
+function openBuyMenu(t,back){
+ ensureMechanicsState();
+ var shop=SHOP_CATALOGS[t];
+ var items=shop.items.map(function(name){
+  var d=ITEMS[name],owned=state.bag[name]||0;
+  return{label:name+" — "+d.price+" hugs, owned "+owned+". "+d.desc,action:function(){
+   quantityMenu("Buy how many "+name+"? "+d.price+" hugs each, you have "+state.hugs,99,d.price,function(qty){
+    var total=qty*d.price;
+    if(total>state.hugs){openBuyMenu(t,back);loudError("Not enough hugs. "+qty+" × "+name+" costs "+total+" hugs and you have "+state.hugs+". Nothing was bought.");return;}
+    openMenu("Confirm: buy "+qty+" × "+name+" for "+total+" hugs? You have "+state.hugs+".",[
+     {label:"Yes, buy for "+total+" hugs",action:function(){
+       state.hugs-=total;state.bag[name]=(state.bag[name]||0)+qty;
+       sound("object");haptic("success");render();
+       announceAll("Bought "+qty+" × "+name+" for "+total+" hugs. You now have "+state.hugs+" hugs and "+state.bag[name]+" × "+name+" in your bag.");
+       openBuyMenu(t,back);
+      }},
+     {label:"No, back to the list",action:function(){openBuyMenu(t,back);}}
+    ],function(){openBuyMenu(t,back);});
+   },function(){openBuyMenu(t,back);});
+  }};
+ });
+ items.push({label:"Back to shop",action:function(){openShop(back);}});
+ items.push({label:"Close menu",action:function(){closeMenu("Menu closed.");}});
+ openMenu("Buy at "+shop.name+" — "+state.hugs+" hugs",items,function(){openShop(back);});
+}
+function openSellMenu(t,back){
+ ensureMechanicsState();
+ var shop=SHOP_CATALOGS[t];
+ var items=bagEntries().filter(function(n){return ITEMS[n];}).map(function(name){
+  var sell=Math.max(1,Math.floor(ITEMS[name].price/2)),owned=state.bag[name];
+  return{label:name+" ×"+owned+" — sell for "+sell+" hugs each",action:function(){
+   quantityMenu("Sell how many "+name+"? "+sell+" hugs each, you own "+owned,owned,sell,function(qty){
+    if(qty>(state.bag[name]||0)){openSellMenu(t,back);loudError("You only own "+(state.bag[name]||0)+" × "+name+". Nothing was sold.");return;}
+    var total=qty*sell;
+    openMenu("Confirm: sell "+qty+" × "+name+" for "+total+" hugs?",[
+     {label:"Yes, sell for "+total+" hugs",action:function(){
+       state.bag[name]-=qty;if(state.bag[name]<=0)delete state.bag[name];
+       state.hugs+=total;sound("object");haptic("success");render();
+       announceAll("Sold "+qty+" × "+name+" for "+total+" hugs. You now have "+state.hugs+" hugs.");
+       openSellMenu(t,back);
+      }},
+     {label:"No, back to the list",action:function(){openSellMenu(t,back);}}
+    ],function(){openSellMenu(t,back);});
+   },function(){openSellMenu(t,back);});
+  }};
+ });
+ if(!items.length)items.push({label:"Nothing in your bag to sell",action:function(){openSellMenu(t,back);loudError("Nothing in your bag to sell.");}});
+ items.push({label:"Keepsakes cannot be sold",action:function(){openSellMenu(t,back);loudError("Keepsakes cannot be sold. They are memories, not stock.");}});
+ items.push({label:"Back to shop",action:function(){openShop(back);}});
+ items.push({label:"Close menu",action:function(){closeMenu("Menu closed.");}});
+ openMenu("Sell at "+shop.name+" — "+state.hugs+" hugs",items,function(){openShop(back);});
+}
+
+/* ---- gentle encounters ---- */
+function encounterRoom(){return /park|back yard|web swing|roundabout/i.test(room().name);}
+function afterStep(){
+ ensureMechanicsState();
+ if(encounterCooldown>0)encounterCooldown--;
+ if(state.steps%10===0){["charlie","parallel"].forEach(function(k){var p=state.party[k];p.energy=Math.min(p.maxEnergy,p.energy+1);});}
+ if(!state.settings.encounters||battleState||menuState)return;
+ if(encounterRoom()&&encounterCooldown===0&&Math.random()<0.14)startEncounter();
+}
+function startEncounter(forced){
+ ensureMechanicsState();stopHold();
+ var base=forced||CREATURES[Math.floor(Math.random()*CREATURES.length)];
+ var level=Math.max(state.party.charlie.level,state.party.parallel.level);
+ var hp=base.hp+(level-1)*4;
+ battleState={name:base.name,line:base.line,keepsake:base.keepsake,hp:hp,maxHp:hp,level:level,talked:0};
+ sound("event");haptic("choice");
+ var msg="A gentle encounter in "+room().name+"! A "+base.name+" drifts close. It says: "+base.line+" Its worry is "+hp+". "+partyLine("charlie")+". "+partyLine("parallel")+". Choose Fight with compassion moves, Item, Talk, or Run. Nobody gets hurt badly here, and there is no game over.";
+ announceAll(msg);
+ openBattleMenu();
+}
+function openBattleMenu(){
+ if(!battleState)return;
+ openMenu("Encounter: "+battleState.name+", worry "+battleState.hp+" of "+battleState.maxHp+". Charlie health "+state.party.charlie.hp+", Parallel health "+state.party.parallel.hp,[
+  {label:"Fight — compassion moves",action:openFightMenu},
+  {label:"Item — use something from your bag",action:function(){openBagMenu(true);}},
+  {label:"Talk — listen and soothe",action:battleTalk},
+  {label:"Run — walk away kindly",action:battleRun}
+ ],function(){
+  openBattleMenu();
+  loudError("You are in a gentle encounter with the "+battleState.name+". Choose Fight, Item, Talk or Run.");
+ });
+}
+function openFightMenu(){
+ openMenu("Compassion moves — Charlie energy "+state.party.charlie.energy+" of "+state.party.charlie.maxEnergy,
+  MOVES.map(function(m){
+   return{label:m.name+" — power "+m.power+", energy "+m.energy+". "+m.desc,action:function(){battleMove(m);}};
+  }).concat([{label:"Back",action:openBattleMenu}]),
+  openBattleMenu);
+}
+function battleMove(m){
+ var c=state.party.charlie;
+ if(c.energy<m.energy){openFightMenu();loudError("Not enough energy for "+m.name+". It costs "+m.energy+" and Charlie has "+c.energy+". Brave Breath costs nothing, or use an item.");return;}
+ c.energy-=m.energy;
+ var dmg=m.power+Math.floor(Math.random()*3)+(state.party.parallel.hp>0?1:0);
+ battleState.hp-=dmg;
+ sound("npc");haptic("hug");
+ var msg="Charlie and Parallel Charlie use "+m.name+"! "+m.desc+" The "+battleState.name+" worry drops by "+dmg+" to "+Math.max(0,battleState.hp)+" of "+battleState.maxHp+".";
+ if(battleState.hp<=0){victory(msg);return;}
+ announceAll(msg);
+ creatureTurn(msg);
+}
+function battleTalk(){
+ battleState.talked++;
+ var soothe=3+Math.floor(Math.random()*4);
+ battleState.hp-=soothe;
+ var lines=["You listen properly. The "+battleState.name+" feels heard.",
+  "Parallel Charlie says: we have felt that too. You are not alone.",
+  "You name the feeling out loud, and it gets smaller."];
+ var msg="Talk: "+lines[Math.min(battleState.talked-1,lines.length-1)]+" Worry drops by "+soothe+" to "+Math.max(0,battleState.hp)+" of "+battleState.maxHp+".";
+ sound("npc");
+ if(battleState.hp<=0){victory(msg);return;}
+ announceAll(msg);
+ creatureTurn(msg);
+}
+function battleRun(){
+ if(Math.random()<0.75||battleState.talked>0){
+  var name=battleState.name;battleState=null;encounterCooldown=8;
+  closeMenu("You walk away kindly from the "+name+". It waves a small, shy wave. Back to exploring "+room().name+".");
+ }else{
+  var msg="The "+battleState.name+" drifts after you, still worried. Running did not work this time — try Talk, a compassion move, or run again.";
+  announceAll(msg);
+  creatureTurn(msg);
+ }
+}
+function creatureTurn(previousMsg){
+ if(!battleState)return;
+ var targetKey=Math.random()<0.6?"charlie":"parallel";
+ var p=state.party[targetKey];
+ var dmg=2+Math.floor(Math.random()*4);
+ p.hp-=dmg;p.energy=Math.max(0,p.energy-1);
+ var msg="The "+battleState.name+" bumps "+p.name+" with a puff of worry. "+p.name+" health drops by "+dmg+" to "+Math.max(0,p.hp)+" of "+p.maxHp+".";
+ if(state.party.charlie.hp<=0){restAtHome(previousMsg+" "+msg);return;}
+ if(state.party.parallel.hp<=0){
+  state.party.parallel.hp=Math.ceil(state.party.parallel.maxHp/2);
+  msg+=" Parallel Charlie sits down for a hug and a breather, then gets up at half health. Nobody is left behind.";
+ }
+ announceAll(previousMsg+" "+msg);
+ render();
+ openBattleMenu();
+}
+function gainXp(key,amount,msgs){
+ var p=state.party[key];p.xp+=amount;
+ while(p.xp>=p.level*30){
+  p.xp-=p.level*30;p.level++;p.maxHp+=4;p.maxEnergy+=2;p.hp=p.maxHp;p.energy=p.maxEnergy;
+  msgs.push(p.name+" reaches level "+p.level+"! Health and energy fully restored.");
+ }
+}
+function victory(previousMsg){
+ var name=battleState.name,keepsake=battleState.keepsake,level=battleState.level;
+ battleState=null;encounterCooldown=10;state.encountersWon++;
+ var xp=12+level*4,hugs=15+Math.floor(Math.random()*16),msgs=[];
+ gainXp("charlie",xp,msgs);gainXp("parallel",xp,msgs);
+ state.hugs+=hugs;
+ var keepsakeMsg="";
+ if(Math.random()<0.45){
+  if(state.inventory.indexOf(keepsake)<0){state.inventory.push(keepsake);keepsakeMsg=" It leaves you a keepsake: "+keepsake+".";}
+  else{state.bag["Warm hug token"]=(state.bag["Warm hug token"]||0)+1;keepsakeMsg=" It leaves you a Warm hug token for your bag.";}
+ }
+ sound("event");haptic("success");
+ closeMenu(previousMsg+" The "+name+" sighs, smiles, and drifts away soothed. Victory, the kind way! Charlie and Parallel Charlie each gain "+xp+" experience. You gain "+hugs+" hugs, total "+state.hugs+"."+keepsakeMsg+(msgs.length?" "+msgs.join(" "):"")+" "+partyLine("charlie")+". "+partyLine("parallel")+".");
+}
+function restAtHome(previousMsg){
+ battleState=null;encounterCooldown=12;
+ state.room=0;state.x=4;state.y=3;
+ ["charlie","parallel"].forEach(function(k){var p=state.party[k];p.hp=p.maxHp;p.energy=p.maxEnergy;});
+ sound("door");haptic("hug");
+ closeMenu(previousMsg+" Charlie needs a rest — no game over, ever. Parallel Charlie helps you home to "+room().name+", eeffoc appears, and after a proper rest both Charlies are back to full health and energy.");
+}
+/* ---- save slots, continue, export/import ---- */
+function slotData(n){
+ try{return JSON.parse(localStorage.getItem("pb-rpg-slot-"+n)||"null");}catch(e){return null;}
+}
+function slotSummary(n){
+ var d=slotData(n);
+ if(!d||!d.state)return"empty";
+ var ch=CHAPTERS[d.state.chapter],rm=ch&&ch.rooms[d.state.room];
+ return"Chapter "+d.state.chapter+(rm?", "+rm.name:"")+", "+(d.state.hugs||0)+" hugs, saved "+(d.savedAt?d.savedAt.slice(0,16).replace("T"," "):"unknown time");
+}
+function saveSlot(n){
+ ensureMechanicsState();
+ var data={game:"Parallel Blindness RPG",version:1,savedAt:new Date().toISOString(),unlocked:unlocked(),state:JSON.parse(JSON.stringify(state))};
+ try{localStorage.setItem("pb-rpg-slot-"+n,JSON.stringify(data));}
+ catch(e){loudError("Save slot "+n+" could not be written: "+e.message);return false;}
+ sound("object");haptic("success");
+ announceAll("Saved to slot "+n+": "+slotSummary(n)+".");
+ return true;
+}
+function applySave(data,label){
+ if(!data||!data.state||typeof data.state!=="object")throw new Error("no RPG state in that save");
+ var s=data.state;
+ if(!(s.chapter>=1&&s.chapter<=10)||!CHAPTERS[s.chapter])throw new Error("chapter "+s.chapter+" is not an RPG chapter");
+ if(!(s.room>=0&&s.room<CHAPTERS[s.chapter].rooms.length))throw new Error("room "+s.room+" does not exist in chapter "+s.chapter);
+ state=Object.assign({chapter:1,room:0,x:4,y:3,facing:"east",quest:0,steps:0,inventory:[],stats:{steadiness:58,courage:45,love:70,body:55},completed:{},talked:{},collected:{}},s);
+ ensureMechanicsState();battleState=null;encounterCooldown=8;
+ if(data.unlocked){try{var u=parseInt(localStorage.getItem("pb-unlocked-chapter")||"1",10)||1;if(data.unlocked>u)localStorage.setItem("pb-unlocked-chapter",String(Math.min(200,data.unlocked)));}catch(e){}}
+ buildChapterSelect();syncMechanicsControls();render();
+ return label+" loaded: Chapter "+state.chapter+", "+room().name+", "+state.hugs+" hugs, step "+state.steps+". "+partyLine("charlie")+".";
+}
+function loadSlot(n){
+ var d=slotData(n);
+ if(!d){openSaveMenu(null);loudError("Save slot "+n+" is empty. Save there first, then Continue will work.");return;}
+ try{closeMenu(applySave(d,"Save slot "+n));}
+ catch(e){openSaveMenu(null);loudError("Save slot "+n+" could not be loaded: "+e.message+". Your current game is unchanged.");}
+}
+function openSaveMenu(back){
+ var items=[];
+ [1,2,3].forEach(function(n){
+  items.push({label:"Save to slot "+n+" — currently "+slotSummary(n),action:function(){if(saveSlot(n))openSaveMenu(back);}});
+ });
+ [1,2,3].forEach(function(n){
+  items.push({label:"Continue slot "+n+" — "+slotSummary(n),action:function(){loadSlot(n);}});
+ });
+ items.push({label:"Export save JSON",action:function(){exportSave();}});
+ items.push({label:"Import save JSON from text box or file",action:function(){
+  var box=$("rpgSaveJson");
+  announceAll("Import: choose a save JSON file, or paste save JSON into the Save JSON text box and press Import save from text box.");
+  if(box&&box.focus)box.focus();
+ }});
+ items.push({label:"Back",action:function(){if(back)back();else closeMenu("Menu closed.");}});
+ items.push({label:"Close menu",action:function(){closeMenu("Menu closed.");}});
+ openMenu("Save slots — 3 slots plus export and import",items,back||null);
+}
+function exportSave(){
+ ensureMechanicsState();
+ var data={game:"Parallel Blindness RPG",version:1,savedAt:new Date().toISOString(),unlocked:unlocked(),state:JSON.parse(JSON.stringify(state))};
+ var text=JSON.stringify(data,null,2),box=$("rpgSaveJson");
+ if(box){box.value=text;if(box.focus)box.focus();if(box.select)box.select();}
+ try{
+  var blob=new Blob([text],{type:"application/json"}),url=URL.createObjectURL(blob);
+  var a=document.createElement("a");a.href=url;a.download="parallel-blindness-save.json";
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(function(){URL.revokeObjectURL(url);},2000);
+ }catch(e){/* text box copy still works */}
+ haptic("success");
+ announceAll("Save exported as JSON: Chapter "+state.chapter+", "+room().name+", "+state.hugs+" hugs. The JSON is in the Save JSON text box, and a download was offered where the browser allows it.");
+ return text;
+}
+function importSaveText(text){
+ if(!text||!String(text).trim()){loudError("No save JSON to import. Paste save JSON into the text box, or choose a save JSON file first.");return false;}
+ var data;
+ try{data=JSON.parse(text);}
+ catch(e){loudError("That is not valid save JSON: "+e.message+". Your current game is unchanged.");return false;}
+ try{closeMenu(applySave(data,"Imported save"));return true;}
+ catch(e){loudError("Imported save could not be loaded: "+e.message+". Your current game is unchanged.");return false;}
+}
+/* ---- hold to walk / run ---- */
+function stopHold(){
+ if(holdTimer)clearInterval(holdTimer);
+ if(holdDelay)clearTimeout(holdDelay);
+ holdTimer=null;holdDelay=null;holdDir=null;
+}
+function startHold(dir,runFast){
+ ensureMechanicsState();stopHold();holdDir=dir;
+ move(dir);
+ var interval=(runFast||state.settings.run)?140:280;
+ holdTimer=setInterval(function(){
+  if(menuState||battleState){stopHold();return;}
+  move(dir);
+ },interval);
+}
+function bindMoveButtons(){
+ document.querySelectorAll("[data-rpg-move]").forEach(function(b){
+  var dir=b.getAttribute("data-rpg-move");
+  b.addEventListener("pointerdown",function(){
+   holdMoved=false;stopHold();
+   holdDelay=setTimeout(function(){holdMoved=true;startHold(dir,false);},320);
+  });
+  ["pointerup","pointerleave","pointercancel"].forEach(function(ev){
+   b.addEventListener(ev,function(){stopHold();});
+  });
+  b.addEventListener("click",function(){
+   if(holdMoved){holdMoved=false;return;}
+   move(dir);
+  });
+ });
+}
+function syncMechanicsControls(){
+ ensureMechanicsState();
+ var run=$("rpgRunBtn"),step=$("rpgStepToggle");
+ if(run){run.setAttribute("aria-pressed",state.settings.run?"true":"false");run.textContent="Hold to run: "+(state.settings.run?"on":"off");}
+ if(step)step.checked=!!state.settings.stepAnnounce;
+}
+function bindMechanics(){
+ ensureMechanicsState();syncMechanicsControls();
+ var scan=$("rpgScanBtn"),shop=$("rpgShopBtn"),saveBtn=$("rpgSaveBtn"),run=$("rpgRunBtn"),step=$("rpgStepToggle");
+ if(scan)scan.addEventListener("click",function(){started=true;ensureAudio();openScan(null);});
+ if(shop)shop.addEventListener("click",function(){started=true;ensureAudio();openShop(null);});
+ if(saveBtn)saveBtn.addEventListener("click",function(){openSaveMenu(null);});
+ if(run)run.addEventListener("click",function(){
+  state.settings.run=!state.settings.run;syncMechanicsControls();render();
+  announceAll("Hold to run "+(state.settings.run?"on: holding a direction repeats faster, about 7 steps a second.":"off: holding a direction walks at normal repeat speed."));
+ });
+ if(step)step.addEventListener("change",function(){
+  state.settings.stepAnnounce=step.checked;render();
+  announceAll("Step counter announcements "+(step.checked?"on: every step will be announced with its number. Total steps so far: "+state.steps+".":"off."));
+ });
+ var exp=$("rpgExportBtn"),imp=$("rpgImportBtn"),file=$("rpgImportFile");
+ if(exp)exp.addEventListener("click",function(){exportSave();});
+ if(imp)imp.addEventListener("click",function(){var box=$("rpgSaveJson");importSaveText(box?box.value:"");});
+ if(file)file.addEventListener("change",function(){
+  if(!file.files||!file.files.length)return;
+  var f=file.files[0];
+  f.text().then(function(text){
+   var box=$("rpgSaveJson");if(box)box.value=text;
+   importSaveText(text);
+  }).catch(function(e){loudError("Save file could not be read: "+e.message);});
+ });
+ var c=$("rpgMenuPanel");
+ if(c)c.addEventListener("keydown",function(e){handleMenuKey(e);});
+ var pad=$("rpgPad");
+ if(pad){
+  pad.addEventListener("keyup",function(e){
+   var k=e.key.toLowerCase();
+   if(["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"].indexOf(k)>=0)stopHold();
+  });
+  pad.addEventListener("blur",stopHold);
+ }
+ if(window.addEventListener)window.addEventListener("blur",stopHold);
+}
+window.PBManamonMechanics={openMainMenu:openMainMenu,openScan:openScan,openShop:openShop,openBagMenu:openBagMenu,
+ openSaveMenu:openSaveMenu,startEncounter:startEncounter,saveSlot:saveSlot,loadSlot:loadSlot,
+ exportSave:exportSave,importSaveText:importSaveText,scanList:scanList,shopType:shopType,
+ ensureMechanicsState:ensureMechanicsState,afterStep:afterStep,startHold:startHold,stopHold:stopHold,
+ openMenu:openMenu,moveMenu:moveMenu,selectMenuItem:selectMenuItem,closeMenu:closeMenu,
+ state:function(){return state;},menu:function(){return menuState;},battle:function(){return battleState;}};
+
+
 function bind(){
- buildChapterSelect();bindWallSettings();bindSonarImport();render();
+ buildChapterSelect();bindWallSettings();bindSonarImport();bindMechanics();render();
  $("rpgPlayBtn").addEventListener("click",function(){
   started=true;ensureAudio();
   var soundBtn=$("soundBtn");if(soundBtn&&soundBtn.getAttribute("aria-pressed")!=="true")soundBtn.click();
@@ -4368,21 +5139,30 @@ function bind(){
   if(on){beacons();beaconTimer=setInterval(beacons,1100);status("RPG spatial audio on: Manamon sonar — north 220, south 147, west 440 left, east 880 right — plus door beacon, object hum and footsteps. "+wallSummary());updateWallTones();}
   else{clearInterval(beaconTimer);status("RPG spatial audio off. Footsteps still play when you move.");}
  });
- document.querySelectorAll("[data-rpg-move]").forEach(function(b){b.addEventListener("click",function(){move(b.getAttribute("data-rpg-move"));});});
+ bindMoveButtons();
  $("rpgTalkBtn").addEventListener("click",talk);
  $("rpgInteractBtn").addEventListener("click",interact);
  $("rpgExamineBtn").addEventListener("click",examine);
  $("rpgListenBtn").addEventListener("click",listen);
  $("rpgMapBtn").addEventListener("click",function(){examine();});
- $("rpgPartyBtn").addEventListener("click",function(){menu("party");});
- $("rpgInventoryBtn").addEventListener("click",function(){menu("inventory");});
+ $("rpgPartyBtn").addEventListener("click",function(){started=true;ensureAudio();openPartyMenu();});
+ $("rpgInventoryBtn").addEventListener("click",function(){started=true;ensureAudio();openBagMenu(false);});
  $("rpgQuestsBtn").addEventListener("click",function(){menu("quests");});
  $("rpgStatsBtn").addEventListener("click",function(){menu("stats");});
- $("rpgMenuBtn").addEventListener("click",function(){menu("menu");});
+ $("rpgMenuBtn").addEventListener("click",function(){started=true;ensureAudio();openMainMenu();});
  $("rpgPad").addEventListener("keydown",function(e){
+  if(handleMenuKey(e))return;
   var k=e.key.toLowerCase(),map={arrowup:"north",w:"north",arrowdown:"south",s:"south",arrowleft:"west",a:"west",arrowright:"east",d:"east"};
-  if(map[k]){e.preventDefault();move(map[k]);}
-  else if(k==="q"||k===",")turn(-1);else if(k==="." )turn(1);else if(k==="t")talk();else if(k==="enter")interact();else if(k==="e")examine();else if(k==="l")listen();else if(k==="m")examine();
+  if(map[k]){e.preventDefault();if(!e.repeat)startHold(map[k],e.shiftKey);}
+  else if(k==="q"||k===","){stopHold();turn(-1);}
+  else if(k==="."){stopHold();turn(1);}
+  else if(k==="t")talk();else if(k==="enter")interact();else if(k==="e")examine();
+  else if(k==="l")listen();else if(k==="m")examine();
+  else if(k==="n"){started=true;ensureAudio();openMainMenu();}
+  else if(k==="g"){started=true;ensureAudio();openScan(null);}
+  else if(k==="b"){started=true;ensureAudio();openBagMenu(false);}
+  else if(k==="y"){started=true;ensureAudio();openShop(null);}
+  else if(k==="v")openSaveMenu(null);
  });
  var sx=0,sy=0,pad=$("rpgPad");
  pad.addEventListener("touchstart",function(e){sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
