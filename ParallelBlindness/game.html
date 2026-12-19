@@ -767,6 +767,24 @@
   <footer>
     <p>Parallel Blindness, Chapters One, Two and Three — an RPG to play by ear. The frightening days are part of the story; the love for life walking beside you is the point.</p>
   </footer>
+<!-- PB-HAPTICS-START -->
+<section id="hapticsSection" aria-labelledby="hapticsHeading">
+<h2 id="hapticsHeading">DualSense and iPad haptics</h2>
+<p>Every interaction can be felt: buttons and choices, doors and walls, hidden items, footsteps on carpet, wood, metal plate, grass, bark chips and concrete, car engine, road bumps, surface changes, turns and braking, web swing, roundabout, hugs, bodily needs, sick days, catheter pain and relief, portal, news, Daniel, resurrection, ministry, shops, park, meeting, thousand years, final test and everlasting life. A DualSense controller is optional — when connected, patterns use left and right handles, trigger haptics and adaptive-trigger resistance; otherwise your iPad M3 / iPhone haptics play them. Web fallback uses vibration where the browser allows it.</p>
+<div class="controls">
+<label for="hapticIntensity">Haptic intensity</label>
+<input id="hapticIntensity" type="range" min="0" max="150" step="5" value="100">
+<button type="button" data-haptic-test="button">Test button tick</button>
+<button type="button" data-haptic-test="carRide">Test car ride — engine, bumps, turn, braking</button>
+<button type="button" data-haptic-test="swing">Test web swing</button>
+<button type="button" data-haptic-test="roundabout">Test roundabout</button>
+<button type="button" data-haptic-test="hug">Test hug</button>
+<button type="button" data-haptic-test="portal">Test portal</button>
+<button type="button" data-haptic-test="resurrection">Test resurrection</button>
+</div>
+<p class="status" id="hapticStatus" role="status" aria-live="polite">Haptics ready at 100 percent. Controller not required.</p>
+</section>
+<!-- PB-HAPTICS-END -->
 <!-- PB-CC0-MUSIC-START -->
 <section id="cc0MusicSection" aria-labelledby="cc0MusicHeading">
 <h2 id="cc0MusicHeading">CC0 music soundtrack</h2>
@@ -3751,5 +3769,76 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 })();
 </script>
 <!-- PB-CC0-MUSIC-SCRIPT-END -->
+<!-- PB-HAPTICS-SCRIPT-START -->
+<script>
+(function(){
+"use strict";
+var intensity=1,last=0,lastStyle="";
+try{var s=JSON.parse(localStorage.getItem("pb-haptics")||"{}");if(typeof s.intensity==="number")intensity=s.intensity;}catch(e){}
+var WEB={button:[25],choice:[30,30,25],select:[45],success:[60,40,90],error:[140,60,100],door:[50,80,180,50,70],wall:[160,50,110],hiddenNear:[35,70,35,70,45,60,60],hiddenFound:[70,50,110,50,180],footstepCarpet:[90],footstepWood:[45],footstepMetal:[40,35,90],footstepGrass:[120],footstepBark:[70,40,70],footstepConcrete:[40],carEngine:[900,120,500,120,700],carRide:[700,80,180,500,120,650,80,220,600,90,160,700],carBump:[180,70,110],carTurn:[650],carBrake:[550,60,180],swing:[420,180,520,180,620],roundabout:[220,70,220,70,220,70,220],hug:[800,150,900],bodily:[180,80,130,80,200],sick:[650,180,500],catheter:[450,80,550,80,300],pain:[450,80,550],relief:[750,150,850],portal:[90,60,110,60,140,60,180,60,230],news:[240,90,240,90,420],daniel:[240,90,240,90,420],persecution:[240,90,300,90,450],finalTest:[240,90,300,90,450],resurrection:[120,70,190,70,320],ministry:[320,100,320],meeting:[320,100,320],thousand:[320,100,380],shops:[70,60,80,60,120],park:[70,60,90,60,130],everlasting:[800,150,900]};
+function status(m){var el=document.getElementById("hapticStatus");if(el)el.textContent=m;}
+function play(style,force){
+ var now=Date.now(); if(!force&&style===lastStyle&&now-last<180)return; last=now;lastStyle=style;
+ if(intensity<=0)return;
+ try{if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.parallelNative){window.webkit.messageHandlers.parallelNative.postMessage({type:"haptic",style:style,intensity:intensity});return;}}catch(e){}
+ try{if(window.parallelNative&&window.parallelNative.haptic){window.parallelNative.haptic(style,intensity);return;}}catch(e){}
+ try{if(navigator.vibrate)navigator.vibrate((WEB[style]||[35]).map(function(v){return Math.round(v*intensity);}));}catch(e){}
+}
+function classify(text){
+ text=(text||"").toLowerCase();
+ if(/hidden item|search here|found.*keepsake|collect/.test(text))return"hiddenFound";
+ if(/warmer|colder|hidden.*near|faint hum/.test(text))return"hiddenNear";
+ if(/car|drive|eclipse cross|seatbelt|road|tyre|brake|turn|park.*arriv/.test(text))return"carRide";
+ if(/web swing|swing/.test(text))return"swing";
+ if(/roundabout/.test(text))return"roundabout";
+ if(/hug|embrace|hold/.test(text))return"hug";
+ if(/portal|hose spool/.test(text))return"portal";
+ if(/resurrection|saralee|tatare|no empty chairs/.test(text))return"resurrection";
+ if(/catheter|district nurse/.test(text))return"catheter";
+ if(/pain|hurt|sore|leg/.test(text))return"pain";
+ if(/relief|relieved|better now/.test(text))return"relief";
+ if(/sick|gastro|covid|cold|body saying/.test(text))return"sick";
+ if(/toilet|burp|wind|sneeze|hiccup|hunger|thirst|bodily|shower|teeth/.test(text))return"bodily";
+ if(/daniel|king of the north|russia|babylon|hailstone/.test(text))return"daniel";
+ if(/news|attack|warning|severe times/.test(text))return"news";
+ if(/persecution|cell|prison|final test|satan/.test(text))return"finalTest";
+ if(/everlasting|revelation 21|tears wiped/.test(text))return"everlasting";
+ if(/thousand years|paradise|teaching/.test(text))return"thousand";
+ if(/ministry|preach|door knocking|territory/.test(text))return"ministry";
+ if(/meeting|kingdom hall|song 153|prayer|watchtower/.test(text))return"meeting";
+ if(/shop|supermarket|woolworths|checkout|noel leeming|kmart|warehouse/.test(text))return"shops";
+ if(/park|grass|bark|birds/.test(text))return"park";
+ if(/door|gate|latch|open|close/.test(text))return"door";
+ if(/wall|bump|blocked|collision/.test(text))return"wall";
+ if(/metal plate/.test(text))return"footstepMetal";
+ if(/ramp|wood|floorboard/.test(text))return"footstepWood";
+ if(/carpet|hallway/.test(text))return"footstepCarpet";
+ if(/grass|bark chip/.test(text))return"footstepBark";
+ if(/concrete|footpath|driveway/.test(text))return"footstepConcrete";
+ if(/move|walk|step|north|south|east|west|left|right|forward|back/.test(text))return"footstepWood";
+ if(/choice|answer|opinion|topic|chat/.test(text))return"choice";
+ return"button";
+}
+function init(){
+ var slider=document.getElementById("hapticIntensity");
+ if(slider){slider.value=Math.round(intensity*100);slider.addEventListener("input",function(){intensity=parseInt(slider.value,10)/100;try{localStorage.setItem("pb-haptics",JSON.stringify({intensity:intensity}));}catch(e){}status("Haptic intensity "+slider.value+" percent.");play("select",true);});}
+ document.querySelectorAll("[data-haptic-test]").forEach(function(b){b.addEventListener("click",function(){play(b.getAttribute("data-haptic-test"),true);status("Played "+b.textContent.trim()+" haptic at "+Math.round(intensity*100)+" percent.");});});
+ document.addEventListener("click",function(e){
+   var t=e.target;while(t&&t!==document.body&&!(t.tagName==="BUTTON"||t.tagName==="A"||t.tagName==="SELECT"||t.tagName==="INPUT"))t=t.parentElement;
+   if(!t||t===document.body)return;
+   if(t.hasAttribute&&t.hasAttribute("data-haptic-test"))return;
+   var label=(t.getAttribute&&(t.getAttribute("aria-label")||""))+" "+(t.textContent||"")+" "+(t.id||"")+" "+(t.className||"");
+   play(classify(label));
+ },true);
+ document.addEventListener("change",function(){play("select");},true);
+ document.addEventListener("keydown",function(e){if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","w","a","s","d","W","A","S","D"].indexOf(e.key)>=0)play("footstepWood");else if(e.key==="f"||e.key==="F")play("hiddenFound");else if(e.key==="Enter"||e.key===" ")play("choice");},true);
+ ["sceneHeading","fullChapterTitle"].forEach(function(id){var el=document.getElementById(id);if(el&&window.MutationObserver)new MutationObserver(function(){play(classify(el.textContent));}).observe(el,{childList:true,characterData:true,subtree:true});});
+ window.PBHaptics={play:play,classify:classify,setIntensity:function(v){intensity=v;}};
+ status("Haptics ready at "+Math.round(intensity*100)+" percent. DualSense optional; iPad haptics and web fallback included.");
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
+})();
+</script>
+<!-- PB-HAPTICS-SCRIPT-END -->
 </body>
 </html>

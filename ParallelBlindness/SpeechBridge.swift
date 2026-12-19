@@ -59,26 +59,9 @@ final class SpeechBridge: NSObject, ObservableObject {
 
 extension SpeechBridge: AVSpeechSynthesizerDelegate {}
 
-/// Haptic feedback for button presses and game events sent from the HTML.
+/// Haptic feedback: DualSense when connected, iPad/iPhone otherwise.
 enum Haptics {
-    static func play(_ style: String) {
-        switch style {
-        case "success":
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        case "warning":
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        case "error":
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
-        case "heavy":
-            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        case "medium":
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        case "rigid":
-            UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-        case "soft":
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        default:
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        }
+    static func play(_ style: String, intensity: Double = 1.0) {
+        DualSenseHaptics.play(style, intensity: intensity)
     }
 }

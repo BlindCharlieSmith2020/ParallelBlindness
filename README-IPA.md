@@ -59,3 +59,8 @@ voice app, so it can also live in LiveContainer to save a slot). Then check:
 7. Wall hums and door beacons in an explorable room, with haptic ticks.
 
 Tell Charlotte exactly what VoiceOver reads if any step does not match.
+
+
+## DualSense / iPad haptics update (2026-12-19)
+
+Charlie iPad M3. Native GameController DualSense haptics bridge (left/right handles, triggers, adaptive-trigger resistance/vibration/weapon/feedback where available), iPad/iPhone Core Haptics + UIKit fallback, web vibration fallback, controller never required. Every interaction classified: buttons/choices, doors/walls, hidden items, surface footsteps, car engine/road bumps/surface changes/turns/braking, swing, roundabout, hug, bodily, sick, catheter pain/relief, portal, news, Daniel, resurrection and act themes. Intensity slider 0–150 percent saved.

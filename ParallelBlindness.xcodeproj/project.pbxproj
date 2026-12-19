@@ -13,6 +13,7 @@
 		AA0000000000000000000004 /* SpeechBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000004 /* SpeechBridge.swift */; };
 		AA0000000000000000000005 /* ImportManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000005 /* ImportManager.swift */; };
 		AA0000000000000000000006 /* game.html in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000006 /* game.html */; };
+		AA0000000000000000000008 /* DualSenseHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000010 /* DualSenseHaptics.swift */; };
 		AA0000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000007 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -25,6 +26,7 @@
 		BB0000000000000000000006 /* game.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = game.html; sourceTree = "<group>"; };
 		BB0000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BB0000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BB0000000000000000000010 /* DualSenseHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualSenseHaptics.swift; sourceTree = "<group>"; };
 		BB0000000000000000000009 /* ParallelBlindness.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ParallelBlindness.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -58,6 +60,7 @@
 				BB0000000000000000000006 /* game.html */,
 				BB0000000000000000000007 /* Assets.xcassets */,
 				BB0000000000000000000008 /* Info.plist */,
+				BB0000000000000000000010 /* DualSenseHaptics.swift */,
 			);
 			path = ParallelBlindness;
 			sourceTree = "<group>";
@@ -65,7 +68,7 @@
 		DD0000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				BB0000000000000000000009 /* ParallelBlindness.app */,
+					BB0000000000000000000009 /* ParallelBlindness.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -87,7 +90,7 @@
 			);
 			name = ParallelBlindness;
 			productName = ParallelBlindness;
-			productReference = BB0000000000000000000009 /* ParallelBlindness.app */;
+				productReference = BB0000000000000000000009 /* ParallelBlindness.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -129,7 +132,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000000000000000000006 /* game.html in Resources */,
-				AA0000000000000000000007 /* Assets.xcassets in Resources */,
+					AA0000000000000000000007 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -145,6 +148,7 @@
 				AA0000000000000000000003 /* WebView.swift in Sources */,
 				AA0000000000000000000004 /* SpeechBridge.swift in Sources */,
 				AA0000000000000000000005 /* ImportManager.swift in Sources */,
+				AA0000000000000000000008 /* DualSenseHaptics.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

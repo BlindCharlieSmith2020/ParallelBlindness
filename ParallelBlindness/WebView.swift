@@ -75,7 +75,7 @@ struct GameWebView: UIViewRepresentable {
             case "resumeSpeech":
                 SpeechBridge.shared.resume()
             case "haptic":
-                Haptics.play(body["style"] as? String ?? "light")
+                Haptics.play(body["style"] as? String ?? "light", intensity: (body["intensity"] as? NSNumber)?.doubleValue ?? 1.0)
             default:
                 break
             }
@@ -93,7 +93,7 @@ struct GameWebView: UIViewRepresentable {
         speak: function (text, pitch, rate) {
           post({type: 'speak', text: String(text || ''), pitch: pitch || 1, rate: rate || 1, volume: 1});
         },
-        haptic: function (style) { post({type: 'haptic', style: style || 'light'}); }
+        haptic: function (style, intensity) { post({type: 'haptic', style: style || 'light', intensity: intensity == null ? 1 : intensity}); }
       };
       if ('speechSynthesis' in window) {
         var synth = window.speechSynthesis;
@@ -127,7 +127,7 @@ struct GameWebView: UIViewRepresentable {
         var target = event.target;
         while (target && target !== document.body) {
           if (target.tagName === 'BUTTON' || target.tagName === 'A') {
-            post({type: 'haptic', style: 'light'});
+            if (!window.PBHaptics) post({type: 'haptic', style: 'button', intensity: 1});
             break;
           }
           target = target.parentElement;
