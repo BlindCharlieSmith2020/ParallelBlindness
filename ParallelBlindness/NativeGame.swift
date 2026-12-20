@@ -221,7 +221,7 @@ final class NativeGame: ObservableObject {
             return
         }
         let tile = r.tile(nx, ny)
-        if tile == "#" || tile == "~" && r.surface != "grass" && false {
+        if tile == "#" {
             bump(material: tile == "#" ? "wall" : "water")
             updateSonar()
             return

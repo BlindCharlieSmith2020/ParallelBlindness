@@ -65,7 +65,7 @@ final class NativeAudio {
         var seed: UInt32 = UInt32(freq * 100) &+ 12345
         return makeBuffer(seconds: seconds) { _, t in
             seed = seed &* 1664525 &+ 1013904223
-            let noise = Float(Int32(bitPattern: seed)) / Float(Int32.max)
+            let noise = Float(seed % 2000) / 1000.0 - 1.0
             let am = 0.82 + 0.18 * sin(2 * Double.pi * wobble * t)
             let sine = sin(2 * Double.pi * freq * t)
             return Float(sine * am) * (1 - noiseMix) + noise * noiseMix * 0.35

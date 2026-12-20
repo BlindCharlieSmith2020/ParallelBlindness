@@ -15,7 +15,7 @@ struct RosterNPC: Identifiable {
 }
 
 enum NPCRoster {
-    static let all: [RosterNPC] = [
+    static let raw: [(String, String, String)] = [
         ("Mere", "tired", "a rest and a kind word"),
         ("Wiremu", "worried", "courage for a hospital visit"),
         ("Hana", "lonely", "someone to sit beside her"),
@@ -76,16 +76,17 @@ enum NPCRoster {
         ("Sina", "kind", "encouragement multiplied"),
         ("Lotu", "sad", "company in the quiet"),
         ("Fetu", "excited", "celebration doubled"),
-    ].enumerated().map { index, entry in
-        RosterNPC(
-            id: "npc\(index)",
-            name: entry.0,
-            mood: entry.1,
-            need: entry.2,
-            line: "Hi Charlie, and Parallel Charlie. I am feeling \(entry.1) today. I could use \(entry.2).",
-            thanks: "Thank you, both Charlies. That encouragement landed exactly where I needed it.",
-            rewardGold: 5 + (index % 5) * 2
-        )
+    ]
+    static var all: [RosterNPC] {
+        var result: [RosterNPC] = []
+        for (index, entry) in raw.enumerated() {
+            result.append(RosterNPC(
+                id: "npc\(index)", name: entry.0, mood: entry.1, need: entry.2,
+                line: "Hi Charlie, and Parallel Charlie. I am feeling \(entry.1) today. I could use \(entry.2).",
+                thanks: "Thank you, both Charlies. That encouragement landed exactly where I needed it.",
+                rewardGold: 5 + (index % 5) * 2))
+        }
+        return result
     }
 
     /// Three roster NPCs per room, rotating by chapter and room so the
