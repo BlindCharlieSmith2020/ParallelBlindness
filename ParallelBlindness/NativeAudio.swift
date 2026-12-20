@@ -61,12 +61,33 @@ final class NativeAudio {
         return buffer
     }
 
+    /// Seamless loop buffer: duration is an exact integer number of
+    /// cycles of both the tone and its AM wobble, so phase is continuous
+    /// at the loop point with no gap, click or nanosecond hole. Noise is
+    /// crossfaded end-to-start for the same reason.
     private func toneBuffer(freq: Double, seconds: Double, wobble: Double, noiseMix: Float) -> AVAudioPCMBuffer? {
+        let cycles = max(1.0, (freq * seconds).rounded())
+        let loopSeconds = cycles / freq
+        let wobbleCycles = wobble > 0 ? max(1.0, (wobble * loopSeconds).rounded()) : 0
+        let effectiveWobble = wobble > 0 ? wobbleCycles / loopSeconds : 0
         var seed: UInt32 = UInt32(freq * 100) &+ 12345
-        return makeBuffer(seconds: seconds) { _, t in
+        var noiseSamples: [Float] = []
+        let frameCount = Int(loopSeconds * 44100)
+        for _ in 0..<frameCount {
             seed = seed &* 1664525 &+ 1013904223
-            let noise = Float(seed % 2000) / 1000.0 - 1.0
-            let am = 0.82 + 0.18 * sin(2 * Double.pi * wobble * t)
+            noiseSamples.append(Float(seed % 2000) / 1000.0 - 1.0)
+        }
+        let fade = min(2048, frameCount / 4)
+        if fade > 0 {
+            for i in 0..<fade {
+                let mix = Float(i) / Float(fade)
+                let tail = noiseSamples[frameCount - fade + i]
+                noiseSamples[i] = noiseSamples[i] * mix + tail * (1 - mix)
+            }
+        }
+        return makeBuffer(seconds: loopSeconds) { index, t in
+            let noise = index < noiseSamples.count ? noiseSamples[index] : 0
+            let am = 0.82 + 0.18 * sin(2 * Double.pi * effectiveWobble * t)
             let sine = sin(2 * Double.pi * freq * t)
             return Float(sine * am) * (1 - noiseMix) + noise * noiseMix * 0.35
         }
