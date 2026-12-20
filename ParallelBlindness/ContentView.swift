@@ -1377,7 +1377,7 @@ struct SettingsView: View {
                     Button("Test major door seek") { NativeAudio.shared.disc(.majorDoor) }
                     Button("Test cutscene transition") { NativeAudio.shared.disc(.cutscene) }
                     Button("Test menu return") { NativeAudio.shared.disc(.menuReturn) }
-                    Text("Music keeps playing underneath whilst the disc loads. Test buttons play at the chosen pace, so Authentic tests really take their time. Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav, logo_liferocks.wav or logo_museai.wav in Import files to override; imported sounds loop across the whole load.")
+                    Text("Music keeps playing underneath whilst the disc loads. Test buttons play at the chosen pace, so Authentic tests really take their time. Physically modelled tray, spindle motor, laser sled seeks and read chatter, varied on every load — no simple synth tones, no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav, logo_liferocks.wav or logo_museai.wav in Import files to override; imported sounds loop across the whole load.")
                         .font(.footnote)
                 }
                 Section("Input — touch, keyboard, DualSense") {

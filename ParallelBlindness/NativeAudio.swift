@@ -174,10 +174,8 @@ final class NativeAudio {
             for name in ["bell", "door-open", "latch-keys", "footstep-carpet", "footstep-wood", "footstep-wood-2", "metal-plate", "cloth-hug"] {
                 _ = self.cachedData("sound-\(name)") { SoundData.data(name) }
             }
-            // Disc/logo buffers in the current engine format.
-            _ = self.discNoiseBuffer(seconds: 0.8, sweepFrom: 1400, sweepTo: 4600, tremolo: 11)
-            _ = self.discNoiseBuffer(seconds: 0.6, sweepFrom: 800, sweepTo: 2800, tremolo: 0)
-            _ = self.discNoiseBuffer(seconds: 1.7, sweepFrom: 450, sweepTo: 5600, tremolo: 8)
+            // Warm the physical disc renderer off the main thread.
+            _ = self.physicalDiscBuffer(moment: .menuReturn, duration: 0.5)
             _ = self.toneBuffer(freq: 523, seconds: 0.35, wobble: 0, noiseMix: 0.05)
             _ = self.toneBuffer(freq: 293.66, seconds: 1.1, wobble: 0, noiseMix: 0.05)
         }
@@ -198,8 +196,8 @@ final class NativeAudio {
     var musicVolume: Float = 0.35 { didSet { musicPlayer?.volume = musicMuted ? 0 : musicVolume } }
     var musicMuted = false { didSet { musicPlayer?.volume = musicMuted ? 0 : musicVolume } }
     var sonarVolume: Float = 0.8
-    /// PS1-style disc loading sounds: entirely original synthesis
-    /// (tray, spin-up, laser seeks, read chatter). No Sony/PlayStation
+    /// PS1-style disc loading sounds: entirely original physical
+    /// modelling (tray, spindle, laser sled, read chatter), varied per load. No Sony/PlayStation
     /// sounds, jingles or samples are used or bundled. Charlie can
     /// override any stage with his own files in Documents/disc/
     /// (disc_boot.wav, disc_loading.wav, disc_door.wav,
@@ -242,6 +240,7 @@ final class NativeAudio {
         discToken += 1
         discPlayers.forEach { $0.stop() }
         discPlayers.removeAll()
+        discEnginePlayer?.stop()
     }
     var footstepVolume: Float = 0.9
     private var stepParity = false
@@ -542,7 +541,7 @@ final class NativeAudio {
         }
     }
 
-    // MARK: - PS1-style disc loading (original synthesis, no Sony sounds)
+    // MARK: - PS1-style disc loading (original physical modelling, no Sony sounds)
 
     enum DiscMoment { case bootLogo, boot, loading, majorDoor, cutscene, menuReturn
         var importName: String {
@@ -602,27 +601,344 @@ final class NativeAudio {
         playBuffer(buf, gain: gain * discVolume, pan: 0, delay: delay)
     }
 
-    /// Laser seek: a few short ticks stepping across the disc.
-    private func discSeeks(count: Int, startDelay: Double, spacing: Double, gain: Float) {
-        for i in 0..<count {
-            let pan = count > 1 ? Float(i) / Float(count - 1) * 1.2 - 0.6 : 0
-            playTone(freq: 2100 + Double(i % 3) * 350, seconds: 0.03,
-                     gain: gain * discVolume, pan: pan, delay: startDelay + Double(i) * spacing)
-            discNoise(seconds: 0.035, gain: gain * 0.7, delay: startDelay + Double(i) * spacing,
-                      sweepFrom: 6000, sweepTo: 3000)
+    /// Deterministic-per-load random source. Every disc() call seeds
+    /// it fresh, so no two loads seek, chatter or spin up identically.
+    private struct DiscRNG {
+        var state: UInt64
+        mutating func next() -> Double {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            return Double(state >> 11) / 9007199254740992.0
         }
+        mutating func range(_ lo: Double, _ hi: Double) -> Double { lo + next() * (hi - lo) }
+        mutating func noise() -> Double { next() * 2 - 1 }
     }
 
-    /// Original PS1-style disc moment. Boot: tray closes, disc spins
-    /// up, laser seeks, then a soft original two-note settle (not any
-    /// console jingle). Loading/door/cutscene are shorter seeks with
-    /// read chatter; menu return is a quick seek home.
+    /// Physically modelled PS1 disc drive, rendered as one stereo
+    /// buffer spanning the whole load — no simple synth tones, no
+    /// repeated identical bursts. Layers, all original:
+    ///  - tray: gear-motor harmonic stack, stick-slip plastic
+    ///    friction, rail squeak, latch impact modes, clamp thud
+    ///  - spindle: exponential spin-up to a randomised 2x-CD speed,
+    ///    motor commutation harmonics with cogging, bearing noise
+    ///    modulated once per revolution by disc eccentricity, air
+    ///    whoosh whose level and cutoff follow RPM squared
+    ///  - laser sled: stepper pulse train accelerating then
+    ///    decelerating, each step a decaying resonant click, gear
+    ///    noise, pan travelling with the sled, end-stop thock
+    ///  - reading: irregular gated data chatter tied to rotation,
+    ///    focus/tracking servo hunts, occasional retry seek
+    ///  - casing: resonant modes excited by everything above
+    /// Parameters (target RPM, spin-up time, eccentricity, seek
+    /// times/distances, chatter pattern, retry) randomise per load.
+    private func physicalDiscBuffer(moment: DiscMoment, duration rawDuration: Double) -> AVAudioPCMBuffer? {
+        let duration = max(0.4, rawDuration)
+        let format = bufferFormat
+        let rate = format.sampleRate
+        let frames = Int(duration * rate)
+        guard frames > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
+              let data = buffer.floatChannelData else { return nil }
+        buffer.frameLength = AVAudioFrameCount(frames)
+        let channels = Int(format.channelCount)
+
+        var rng = DiscRNG(state: UInt64.random(in: 1...UInt64.max) | 1)
+        // Sine wavetable: fast, and harmonics are stacked from it.
+        let table: [Double] = (0..<4096).map { sin(2 * Double.pi * Double($0) / 4096.0) }
+        func sine(_ phase: Double) -> Double {
+            let p = phase - floor(phase)
+            return table[Int(p * 4096.0) & 4095]
+        }
+
+        let hasTray = moment == .boot || moment == .bootLogo
+        let trayDur = hasTray ? rng.range(0.45, 0.75) : 0.0
+        let targetRPM = rng.range(760, 1480)
+        let initialFraction: Double
+        switch moment {
+        case .boot, .bootLogo: initialFraction = 0
+        case .loading: initialFraction = rng.range(0.35, 0.6)
+        case .majorDoor: initialFraction = rng.range(0.7, 0.9)
+        case .cutscene: initialFraction = rng.range(0.8, 0.95)
+        case .menuReturn: initialFraction = rng.range(0.75, 0.92)
+        }
+        let spinTau = hasTray ? rng.range(0.55, 1.05) : rng.range(0.3, 0.7)
+        let eccentricity = rng.range(0.04, 0.15)
+        let eccPhase = rng.range(0, 1)
+        let bearingGain = rng.range(0.5, 1.0)
+        let casingGain = rng.range(0.6, 1.0)
+        let speedHuntRate = rng.range(1.8, 2.6)
+
+        // Sled seeks: randomised times, distances and directions.
+        struct Seek { var start: Double; var dur: Double; var fromPan: Double; var toPan: Double; var retry: Bool }
+        var seeks: [Seek] = []
+        var seekTime = trayDur + rng.range(0.25, 0.7)
+        var sledPan = rng.range(-0.45, 0.45)
+        let seekGap: (Double, Double) = moment == .menuReturn ? (0.35, 0.8) : (0.3, 1.15)
+        while seekTime < duration - 0.3 {
+            let seekDur = rng.range(0.14, 0.52)
+            let newPan = rng.range(-0.55, 0.55)
+            seeks.append(Seek(start: seekTime, dur: seekDur, fromPan: sledPan, toPan: newPan, retry: false))
+            sledPan = newPan
+            seekTime += seekDur + rng.range(seekGap.0, seekGap.1)
+        }
+        if seeks.isEmpty {
+            seeks.append(Seek(start: min(0.1, duration * 0.2), dur: min(0.3, duration * 0.4),
+                              fromPan: -0.3, toPan: 0.3, retry: false))
+        }
+        // Occasional read retry: sled jumps back and refocuses.
+        if duration > 3.5 && rng.next() < 0.35 {
+            let at = rng.range(duration * 0.45, duration * 0.75)
+            seeks.append(Seek(start: at, dur: rng.range(0.2, 0.4),
+                              fromPan: sledPan, toPan: rng.range(-0.5, 0.1), retry: true))
+            seeks.sort { $0.start < $1.start }
+        }
+        // Read-chatter bursts and focus hunts.
+        var chatter: [(start: Double, dur: Double, gain: Double)] = []
+        var chatterTime = trayDur + rng.range(0.5, 1.0)
+        while chatterTime < duration - 0.25 {
+            let burstDur = rng.range(0.08, 0.55)
+            chatter.append((chatterTime, burstDur, rng.range(0.5, 1.0)))
+            chatterTime += burstDur + rng.range(0.15, 0.9)
+        }
+        var hunts: [(start: Double, freq: Double)] = []
+        for _ in 0..<Int(rng.range(1, 3.99)) {
+            hunts.append((rng.range(trayDur + 0.4, max(trayDur + 0.5, duration - 0.4)), rng.range(24, 58)))
+        }
+
+        // Filter / oscillator state.
+        var airLP_L = 0.0, airLP_R = 0.0
+        var bearingLP = 0.0, bearingHP = 0.0
+        var trayLP = 0.0, trayHP = 0.0
+        var sledLP = 0.0, sledHP = 0.0
+        var chatterLP = 0.0, chatterHP = 0.0
+        var stickSlip = 0.5
+        var rotPhase = rng.range(0, 1)
+        var polePhase = 0.0
+        var trayMotorPhase = 0.0
+        var squeakPhase = 0.0
+        var pulsePhase = 0.0
+        var clickEnv = 0.0, clickPhase = 0.0, clickFreq = 1400.0
+        var latchEnv = 0.0, clampEnv = 0.0, thockEnv = 0.0, lockEnv = 0.0
+        var latchFired = false, clampFired = false, lockFired = false
+        var thockFired = Set<Int>()
+        // Casing resonant modes (freq, bandwidth, gain, y1, y2).
+        var modes: [(freq: Double, r: Double, gain: Double, y1: Double, y2: Double)] =
+            [(92.0, 0.0, 0.50, 0, 0), (214.0, 0.0, 0.34, 0, 0), (487.0, 0.0, 0.20, 0, 0)]
+        for i in modes.indices {
+            modes[i].r = exp(-Double.pi * rng.range(28, 75) / rate)
+            modes[i].freq *= rng.range(0.94, 1.06)
+        }
+
+        var left = [Double](repeating: 0, count: frames)
+        var right = [Double](repeating: 0, count: frames)
+        var peak = 0.0
+
+        for i in 0..<frames {
+            let t = Double(i) / rate
+            // --- Spindle speed curve ---
+            var rpmFraction = 0.0
+            if t >= trayDur {
+                let spinT = t - trayDur
+                rpmFraction = 1 - (1 - initialFraction) * exp(-spinT / spinTau)
+                // Servo hunting while it locks onto speed.
+                rpmFraction *= 1 + 0.012 * sine(spinT * speedHuntRate) * exp(-spinT / 1.4)
+            }
+            let rpm = targetRPM * rpmFraction
+            let rotHz = rpm / 60.0
+            rotPhase += rotHz / rate
+            let ecc = 1 + eccentricity * sine(rotPhase + eccPhase)
+            let accelLoad = t >= trayDur ? exp(-(t - trayDur) / spinTau) : 0
+
+            // --- Tray mechanism ---
+            var tray = 0.0
+            if hasTray && t < trayDur {
+                let u = t / trayDur
+                let gearHz = 85 + 75 * u
+                trayMotorPhase += gearHz / rate
+                let gear = sine(trayMotorPhase) * 0.5 + sine(trayMotorPhase * 2) * 0.28
+                    + sine(trayMotorPhase * 3.01) * 0.16 + sine(trayMotorPhase * 5.03) * 0.07
+                // Stick-slip plastic friction: random walk gain.
+                stickSlip += (rng.next() - 0.5) * 0.08
+                stickSlip = min(1, max(0.05, stickSlip))
+                let frictionRaw = rng.noise()
+                trayLP += 0.22 * (frictionRaw - trayLP)
+                trayHP += 0.012 * (trayLP - trayHP)
+                let friction = (trayLP - trayHP) * stickSlip
+                // Intermittent rail squeak, gliding with tray speed.
+                squeakPhase += (1750 + 850 * u + 90 * sine(t * 31)) / rate
+                let squeakGate = sine(t * 2.3 + eccPhase) > 0.35 ? 1.0 : 0.0
+                let squeak = sine(squeakPhase) * 0.05 * squeakGate * u
+                let trayEnv = min(1, t / 0.04) * min(1, max(0, (trayDur - t) / 0.05))
+                tray = (gear * 0.16 + friction * 0.85 + squeak) * trayEnv
+            }
+            if hasTray && !latchFired && t >= trayDur {
+                latchFired = true; latchEnv = 1
+            }
+            if hasTray && !clampFired && t >= trayDur + 0.13 {
+                clampFired = true; clampEnv = 1
+            }
+            var impacts = 0.0
+            if latchEnv > 0.001 {
+                impacts += latchEnv * (sine(t * 187) * 0.55 + sine(t * 431) * 0.32
+                    + sine(t * 913) * 0.18 + rng.noise() * 0.35)
+                latchEnv *= exp(-38.0 / rate)
+            }
+            if clampEnv > 0.001 {
+                impacts += clampEnv * (sine(t * 124) * 0.6 + sine(t * 296) * 0.25 + rng.noise() * 0.18)
+                clampEnv *= exp(-26.0 / rate)
+            }
+            if !lockFired && t >= duration - 0.22 {
+                lockFired = true; lockEnv = 0.7
+            }
+            if lockEnv > 0.001 {
+                impacts += lockEnv * (sine(t * 640) * 0.3 + sine(t * 1510) * 0.16 + rng.noise() * 0.22)
+                lockEnv *= exp(-55.0 / rate)
+            }
+
+            // --- Spindle motor, bearing, air ---
+            polePhase += (rotHz * 6) / rate
+            let motor = (sine(polePhase) * 0.52 + sine(polePhase * 2) * 0.26
+                + sine(polePhase * 3) * 0.13 + sine(rotPhase * 12) * 0.09)
+                * rpmFraction * (0.35 + 0.65 * accelLoad + 0.25) * ecc
+            let bearingRaw = rng.noise()
+            bearingLP += 0.30 * (bearingRaw - bearingLP)
+            bearingHP += 0.03 * (bearingLP - bearingHP)
+            let bearing = (bearingLP - bearingHP) * bearingGain * rpmFraction
+                * (0.55 + 0.45 * sine(rotPhase + eccPhase)) * ecc
+            let airAlpha = min(0.6, 0.03 + 0.4 * rpmFraction)
+            airLP_L += airAlpha * (rng.noise() - airLP_L)
+            airLP_R += airAlpha * (rng.noise() - airLP_R)
+            let airGain = 0.34 * rpmFraction * rpmFraction * ecc
+
+            // --- Laser sled seeks ---
+            var sled = 0.0
+            var sledPanNow = sledPan
+            for (index, seek) in seeks.enumerated() {
+                guard t >= seek.start && t <= seek.start + seek.dur else { continue }
+                let u = (t - seek.start) / seek.dur
+                sledPanNow = seek.fromPan + (seek.toPan - seek.fromPan) * u
+                // Trapezoid stepper rate: accelerate, cruise, brake.
+                let trapezoid = min(1, min(u / 0.3, (1 - u) / 0.3))
+                let pulseRate = 34 + 165 * max(0, trapezoid)
+                pulsePhase += pulseRate / rate
+                if pulsePhase >= 1 {
+                    pulsePhase -= 1
+                    clickEnv = rng.range(0.7, 1.0)
+                    clickPhase = 0
+                    clickFreq = rng.range(850, 2350)
+                }
+                let sledRaw = rng.noise()
+                sledLP += 0.38 * (sledRaw - sledLP)
+                sledHP += 0.05 * (sledLP - sledHP)
+                sled += (sledLP - sledHP) * (0.25 + 0.75 * max(0, trapezoid))
+                if seek.dur > 0.34 && u > 0.97 && !thockFired.contains(index) {
+                    thockFired.insert(index)
+                    thockEnv = 0.8
+                }
+            }
+            if clickEnv > 0.001 {
+                clickPhase += clickFreq / rate
+                sled += clickEnv * (sine(clickPhase) * 0.8 + sine(clickPhase * 2.76) * 0.3)
+                clickEnv *= exp(-620.0 / rate)
+                clickFreq *= exp(-140.0 / rate)
+            }
+            if thockEnv > 0.001 {
+                impacts += thockEnv * (sine(t * 168) * 0.5 + sine(t * 512) * 0.2 + rng.noise() * 0.25)
+                thockEnv *= exp(-44.0 / rate)
+            }
+
+            // --- Read chatter + focus servo hunts ---
+            var chatterGain = 0.0
+            for burst in chatter where t >= burst.start && t <= burst.start + burst.dur {
+                let u = (t - burst.start) / burst.dur
+                chatterGain = max(chatterGain, burst.gain * sin(Double.pi * u))
+            }
+            let chatterRaw = rng.noise()
+            chatterLP += 0.55 * (chatterRaw - chatterLP)
+            chatterHP += 0.10 * (chatterLP - chatterHP)
+            // Data arrives once per revolution; servo adds its own rate.
+            let dataGate = 0.45 + 0.55 * max(0, sine(rotPhase * 2 + eccPhase))
+            let readChatter = (chatterLP - chatterHP) * chatterGain * dataGate * rpmFraction
+            var servo = 0.0
+            for hunt in hunts where t >= hunt.start && t <= hunt.start + 0.5 {
+                let huntT = t - hunt.start
+                servo += exp(-huntT * 9) * sine(huntT * hunt.freq) * 0.35
+            }
+
+            // --- Mix, casing resonance, stereo placement ---
+            let sledL = sqrt(max(0, 0.5 - sledPanNow * 0.5))
+            let sledR = sqrt(max(0, 0.5 + sledPanNow * 0.5))
+            var dryL = tray * 0.85 + impacts * 0.8 + motor * 0.16 + bearing * 0.5
+                + airLP_L * airGain + sled * 0.75 * sledL + readChatter * 0.65 + servo * 0.4
+            var dryR = tray * 0.7 + impacts * 0.8 + motor * 0.16 + bearing * 0.62
+                + airLP_R * airGain + sled * 0.75 * sledR + readChatter * 0.58 + servo * 0.4
+            let casingInput = (dryL + dryR) * 0.14 * casingGain
+            var casing = 0.0
+            for m in modes.indices {
+                let theta = 2 * Double.pi * modes[m].freq / rate
+                let y = casingInput + 2 * modes[m].r * cos(theta) * modes[m].y1
+                    - modes[m].r * modes[m].r * modes[m].y2
+                modes[m].y2 = modes[m].y1
+                modes[m].y1 = y
+                casing += y * modes[m].gain
+            }
+            dryL += casing
+            dryR += casing * 0.92
+            // Gentle fade in/out; the disc keeps spinning into the
+            // game, so the end settles rather than cutting dead.
+            let fade = min(1, t / 0.006) * min(1, max(0, (duration - t) / 0.18))
+            let outL = dryL * fade
+            let outR = dryR * fade
+            left[i] = outL
+            right[i] = outR
+            peak = max(peak, abs(outL), abs(outR))
+        }
+
+        let normalize = peak > 0.001 ? min(1.6, 0.88 / peak) : 1.0
+        for i in 0..<frames {
+            let l = left[i] * normalize
+            let r = right[i] * normalize
+            // Soft saturation, like a small console speaker/casing.
+            data[0][i] = Float(l / (1 + abs(l) * 0.55))
+            if channels > 1 {
+                data[1][i] = Float(r / (1 + abs(r) * 0.55))
+            }
+        }
+        return buffer
+    }
+
+    /// Play a rendered disc buffer, tracked so Skip boot / a new
+    /// load can stop it. Format-validated like every engine buffer.
+    private var discEnginePlayer: AVAudioPlayerNode?
+    private func playDiscBuffer(_ buf: AVAudioPCMBuffer) {
+        start()
+        guard started, let engine, let engineFormat, formatMatchesEngine(buf) else {
+            activateSession()
+            guard let data = wavData(from: buf), let fallback = try? AVAudioPlayer(data: data) else { return }
+            fallback.volume = discVolume
+            fallback.prepareToPlay()
+            fallback.play()
+            discPlayers.append(fallback)
+            if discPlayers.count > 6 { discPlayers.removeFirst().stop() }
+            return
+        }
+        discEnginePlayer?.stop()
+        if let old = discEnginePlayer { engine.detach(old) }
+        let player = AVAudioPlayerNode()
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: engineFormat)
+        player.volume = discVolume
+        player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
+        player.play()
+        discEnginePlayer = player
+    }
+
+    /// Every load, physically modelled for its whole span and
+    /// varied per load. Music keeps playing underneath at full
+    /// volume — no ducking, no stopping. Charlie's imported disc
+    /// files still override and loop across the span.
     func disc(_ moment: DiscMoment, span: Double? = nil) {
-        // Charlie's rule: music keeps playing whilst it's loading,
-        // and every load is as slow as a PS1. Disc sounds layer
-        // over the music at full music volume — no ducking, no
-        // stopping — and seek/read bursts repeat across the whole
-        // span so the disc is heard working until the load ends.
         activateSession()
         let duration = span ?? loadDuration(moment)
         discToken += 1
@@ -644,87 +960,19 @@ final class NativeAudio {
             keepMusicPlaying()
             return
         }
-        switch moment {
-        case .bootLogo:
-            // Unique first-screen boot: tray, spin-up, seeks, then an
-            // original portal-rings chime (D-F#-A-D shimmer). An homage
-            // to disc-console boots only: no Sony logo, jingle or sample.
-            discNoise(seconds: 0.6, gain: 0.20, delay: 0, sweepFrom: 800, sweepTo: 2800)
-            playTone(freq: 120, seconds: 0.14, gain: 0.32 * discVolume, delay: 0.6)
-            discNoise(seconds: 1.7, gain: 0.15, delay: 0.72, sweepFrom: 450, sweepTo: 5600, tremolo: 8)
-            discSeeks(count: 6, startDelay: 1.35, spacing: 0.17, gain: 0.15)
-            discNoise(seconds: 0.55, gain: 0.09, delay: 2.35, sweepFrom: 4400, sweepTo: 1700, tremolo: 23)
+        if let buf = physicalDiscBuffer(moment: moment, duration: duration) {
+            playDiscBuffer(buf)
+        }
+        // Boot-logo portal chime only: a logo, not a load sound,
+        // landing as the disc locks on. No settle jingles elsewhere.
+        if moment == .bootLogo && duration > 2 {
             for (i, freq) in [293.66, 369.99, 440.0, 587.33].enumerated() {
-                playTone(freq: freq, seconds: 1.1, gain: 0.15 * discVolume, delay: 2.95 + Double(i) * 0.22)
-                playTone(freq: freq * 2, seconds: 0.7, gain: 0.05 * discVolume, delay: 2.95 + Double(i) * 0.22)
-            }
-        case .boot:
-            discNoise(seconds: 0.55, gain: 0.20, delay: 0, sweepFrom: 900, sweepTo: 2600) // tray slide
-            playTone(freq: 140, seconds: 0.12, gain: 0.30 * discVolume, delay: 0.55)      // tray latch clunk
-            discNoise(seconds: 1.5, gain: 0.16, delay: 0.65, sweepFrom: 500, sweepTo: 5200, tremolo: 9) // spin-up whir
-            discSeeks(count: 5, startDelay: 1.15, spacing: 0.16, gain: 0.16)
-            discNoise(seconds: 0.5, gain: 0.10, delay: 2.0, sweepFrom: 4200, sweepTo: 1800, tremolo: 22) // read chatter
-            playTone(freq: 392, seconds: 0.5, gain: 0.16 * discVolume, delay: 2.55)       // original settle notes
-            playTone(freq: 587, seconds: 0.8, gain: 0.14 * discVolume, delay: 2.85)
-        case .loading:
-            discNoise(seconds: 0.8, gain: 0.13, delay: 0, sweepFrom: 1400, sweepTo: 4600, tremolo: 11)
-            discSeeks(count: 6, startDelay: 0.25, spacing: 0.14, gain: 0.15)
-            discNoise(seconds: 0.45, gain: 0.09, delay: 1.05, sweepFrom: 3800, sweepTo: 1600, tremolo: 24)
-            playTone(freq: 523, seconds: 0.35, gain: 0.13 * discVolume, delay: 1.55)
-        case .majorDoor:
-            discSeeks(count: 4, startDelay: 0, spacing: 0.15, gain: 0.15)
-            discNoise(seconds: 0.7, gain: 0.11, delay: 0.15, sweepFrom: 1800, sweepTo: 4200, tremolo: 13)
-            discNoise(seconds: 0.35, gain: 0.08, delay: 0.85, sweepFrom: 3400, sweepTo: 1500, tremolo: 24)
-        case .cutscene:
-            discNoise(seconds: 0.6, gain: 0.12, delay: 0, sweepFrom: 3200, sweepTo: 900, tremolo: 8) // spin settles
-            discSeeks(count: 3, startDelay: 0.45, spacing: 0.18, gain: 0.14)
-            discNoise(seconds: 0.55, gain: 0.10, delay: 0.95, sweepFrom: 1200, sweepTo: 4000, tremolo: 16)
-            playTone(freq: 440, seconds: 0.45, gain: 0.13 * discVolume, delay: 1.55)
-            playTone(freq: 659, seconds: 0.6, gain: 0.11 * discVolume, delay: 1.8)
-        case .menuReturn:
-            discSeeks(count: 3, startDelay: 0, spacing: 0.12, gain: 0.13)
-            discNoise(seconds: 0.4, gain: 0.09, delay: 0.1, sweepFrom: 2600, sweepTo: 1400, tremolo: 18)
-            playTone(freq: 494, seconds: 0.3, gain: 0.12 * discVolume, delay: 0.55)
-        }
-        // Stretch: repeated laser seeks and read chatter across the
-        // whole authentic span, then a settle at the end, so a long
-        // load never falls silent after the first seek.
-        if duration > 2.2 {
-            var offset = 1.7
-            var cycle = 0
-            while offset < duration - 0.8 {
-                let at = offset
-                let panCycle = cycle
-                DispatchQueue.main.asyncAfter(deadline: .now() + at) { [weak self] in
-                    guard let self, self.discToken == myToken,
-                          self.discSoundsOn, self.discVolume > 0 else { return }
-                    self.discSeeks(count: 4, startDelay: 0, spacing: 0.15, gain: 0.14)
-                    self.discNoise(seconds: 0.7, gain: 0.10, delay: 0.2,
-                                   sweepFrom: panCycle % 2 == 0 ? 1500 : 4200,
-                                   sweepTo: panCycle % 2 == 0 ? 4400 : 1600, tremolo: 15)
-                    self.discNoise(seconds: 0.4, gain: 0.08, delay: 0.95,
-                                   sweepFrom: 3800, sweepTo: 1700, tremolo: 23)
-                    self.keepMusicPlaying()
-                }
-                offset += 1.7
-                cycle += 1
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.1, duration - 0.55)) { [weak self] in
-                guard let self, self.discToken == myToken,
-                      self.discSoundsOn, self.discVolume > 0 else { return }
-                if moment == .bootLogo {
-                    for (i, freq) in [293.66, 369.99, 440.0, 587.33].enumerated() {
-                        self.playTone(freq: freq, seconds: 1.0, gain: 0.15 * self.discVolume,
-                                      delay: Double(i) * 0.18)
-                    }
-                } else {
-                    self.playTone(freq: 523, seconds: 0.35, gain: 0.13 * self.discVolume)
-                    self.playTone(freq: 784, seconds: 0.5, gain: 0.11 * self.discVolume, delay: 0.22)
-                }
-                self.keepMusicPlaying()
+                playTone(freq: freq, seconds: 1.0, gain: 0.15 * discVolume,
+                          delay: max(1.8, duration - 1.15) + Double(i) * 0.18)
+                playTone(freq: freq * 2, seconds: 0.6, gain: 0.05 * discVolume,
+                          delay: max(1.8, duration - 1.15) + Double(i) * 0.18)
             }
         }
-        // Disc is already sounding; now guarantee music underneath it.
         keepMusicPlaying()
     }
 
