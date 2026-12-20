@@ -52,15 +52,15 @@ enum ChapterBuilder {
     static func chapter(_ n: Int) -> ChapterData {
         switch n {
         case 1: return chapter1()
-        case 2: return chapter2()
-        case 3: return chapter3()
-        case 4: return chapter4()
-        case 5: return chapter5()
-        case 6: return chapter6()
-        case 7: return chapter7()
-        case 8: return chapter8()
-        case 9: return chapter9()
-        case 10: return chapter10()
+        case 2: return generated(n)
+        case 3: return generated(n)
+        case 4: return generated(n)
+        case 5: return generated(n)
+        case 6: return generated(n)
+        case 7: return generated(n)
+        case 8: return generated(n)
+        case 9: return generated(n)
+        case 10: return generated(n)
         default: return generated(n)
         }
     }
