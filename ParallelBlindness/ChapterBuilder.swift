@@ -51,7 +51,7 @@ enum ChapterBuilder {
 
     static func chapter(_ n: Int) -> ChapterData {
         switch n {
-        case 1: return chapter1()
+        case 1: return generated(n)
         case 2: return generated(n)
         case 3: return generated(n)
         case 4: return generated(n)
@@ -65,6 +65,7 @@ enum ChapterBuilder {
         }
     }
 
+#if false
     private static func chapter1() -> ChapterData {
         return ChapterData(number: 1, title: "The Portal by the Hose Spool", keepsake: "Portal Spark",
                 quest: ["Exit the bedroom", "Turn left down the hallway", "Turn right to the garage door",
@@ -92,6 +93,7 @@ enum ChapterBuilder {
                 ])
     }
 
+#endif
 #if false
     private static func chapter2() -> ChapterData {
         return ChapterData(number: 2, title: "Sunday Morning", keepsake: "Song 153 Keepsake Card",
