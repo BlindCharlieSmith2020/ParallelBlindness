@@ -30,13 +30,49 @@ final class NativeAudio {
     private var musicStoppedExplicitly = false
     private var soundPlayers: [AVAudioPlayer] = []
     var soundVolume: Float = 0.8
+    private var dataCache: [String: Data] = [:]
+    private var bufferCache: [String: AVAudioPCMBuffer] = [:]
+    private let cacheLock = NSLock()
+    private var prewarmed = false
+
+    private func cachedData(_ key: String, load: () -> Data?) -> Data? {
+        cacheLock.lock()
+        if let data = dataCache[key] { cacheLock.unlock(); return data }
+        cacheLock.unlock()
+        guard let data = load() else { return nil }
+        cacheLock.lock(); dataCache[key] = data; cacheLock.unlock()
+        return data
+    }
+
+    /// Decode music/sounds and synthesise disc buffers off the main
+    /// thread while the boot screen is already interactive, so pressing
+    /// Insert disc / Play never waits silently for first-use work.
+    func preload() {
+        guard !prewarmed else { return }
+        prewarmed = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            _ = self.cachedData("music-home") { MusicData.data("home") }
+            _ = self.cachedData("music-portal") { MusicData.data("portal") }
+            for name in ["bell", "door-open", "latch-keys", "footstep-carpet", "footstep-wood", "footstep-wood-2", "metal-plate", "cloth-hug"] {
+                _ = self.cachedData("sound-\(name)") { SoundData.data(name) }
+            }
+            // Disc/logo buffers in the current engine format.
+            _ = self.discNoiseBuffer(seconds: 0.8, sweepFrom: 1400, sweepTo: 4600, tremolo: 11)
+            _ = self.discNoiseBuffer(seconds: 0.6, sweepFrom: 800, sweepTo: 2800, tremolo: 0)
+            _ = self.discNoiseBuffer(seconds: 1.7, sweepFrom: 450, sweepTo: 5600, tremolo: 8)
+            _ = self.toneBuffer(freq: 523, seconds: 0.35, wobble: 0, noiseMix: 0.05)
+            _ = self.toneBuffer(freq: 293.66, seconds: 1.1, wobble: 0, noiseMix: 0.05)
+        }
+    }
 
     /// Play a bundled CC0 sound by name (see CC0-SOUNDS-LICENCE-LOG.md).
     func playCC0(_ name: String, volume: Float = 1.0) {
         activateSession()
-        guard let data = SoundData.data(name),
+        guard let data = cachedData("sound-\(name)", load: { SoundData.data(name) }),
               let player = try? AVAudioPlayer(data: data) else { return }
         player.volume = soundVolume * volume
+        player.prepareToPlay()
         player.play()
         soundPlayers.append(player)
         if soundPlayers.count > 12 { soundPlayers.removeFirst() }
@@ -214,6 +250,20 @@ final class NativeAudio {
     /// at the loop point with no gap, click or nanosecond hole. Noise is
     /// crossfaded end-to-start for the same reason.
     private func toneBuffer(freq: Double, seconds: Double, wobble: Double, noiseMix: Float) -> AVAudioPCMBuffer? {
+        let format = bufferFormat
+        let key = "tone-\(freq)-\(seconds)-\(wobble)-\(noiseMix)-\(format.sampleRate)-\(format.channelCount)"
+        cacheLock.lock()
+        if let cached = bufferCache[key] { cacheLock.unlock(); return cached }
+        cacheLock.unlock()
+        guard let buffer = makeToneBuffer(freq: freq, seconds: seconds, wobble: wobble, noiseMix: noiseMix) else { return nil }
+        cacheLock.lock()
+        if bufferCache.count > 96 { bufferCache.removeAll() }
+        bufferCache[key] = buffer
+        cacheLock.unlock()
+        return buffer
+    }
+
+    private func makeToneBuffer(freq: Double, seconds: Double, wobble: Double, noiseMix: Float) -> AVAudioPCMBuffer? {
         let cycles = max(1.0, (freq * seconds).rounded())
         let loopSeconds = cycles / freq
         let wobbleCycles = wobble > 0 ? max(1.0, (wobble * loopSeconds).rounded()) : 0
@@ -371,8 +421,13 @@ final class NativeAudio {
 
     /// Filtered-noise burst: tray slides, spin whir, laser seeks.
     /// `sweep` slides a crude one-pole lowpass cutoff over the burst.
-    private func discNoise(seconds: Double, gain: Float, delay: Double,
-                           sweepFrom: Double, sweepTo: Double, tremolo: Double = 0) {
+    private func discNoiseBuffer(seconds: Double, sweepFrom: Double, sweepTo: Double,
+                                 tremolo: Double = 0) -> AVAudioPCMBuffer? {
+        let format = bufferFormat
+        let key = "discnoise-\(seconds)-\(sweepFrom)-\(sweepTo)-\(tremolo)-\(format.sampleRate)-\(format.channelCount)"
+        cacheLock.lock()
+        if let cached = bufferCache[key] { cacheLock.unlock(); return cached }
+        cacheLock.unlock()
         var seed: UInt32 = UInt32(seconds * 100000) &+ 987654321
         var lp = 0.0
         guard let buf = makeBuffer(seconds: seconds, fill: { _, t in
@@ -385,7 +440,18 @@ final class NativeAudio {
             let env = min(1.0, t / 0.03) * min(1.0, max(0.0, (seconds - t) / 0.05))
             let trem = tremolo > 0 ? 0.75 + 0.25 * sin(2 * Double.pi * tremolo * t) : 1.0
             return Float(lp * 2.2 * env * trem)
-        }) else { return }
+        }) else { return nil }
+        cacheLock.lock()
+        if bufferCache.count > 96 { bufferCache.removeAll() }
+        bufferCache[key] = buf
+        cacheLock.unlock()
+        return buf
+    }
+
+    private func discNoise(seconds: Double, gain: Float, delay: Double,
+                           sweepFrom: Double, sweepTo: Double, tremolo: Double = 0) {
+        guard let buf = discNoiseBuffer(seconds: seconds, sweepFrom: sweepFrom,
+                                        sweepTo: sweepTo, tremolo: tremolo) else { return }
         playBuffer(buf, gain: gain * discVolume, pan: 0, delay: delay)
     }
 
@@ -409,15 +475,15 @@ final class NativeAudio {
         // Disc sounds layer over the music at full music volume —
         // no ducking, no stopping — at boot, loading, major doors,
         // cutscenes and menu return alike.
-        keepMusicPlaying()
-        guard discSoundsOn, discVolume > 0 else { return }
         activateSession()
+        guard discSoundsOn, discVolume > 0 else { keepMusicPlaying(); return }
         if let url = importedDiscURL(moment.importName),
            let player = try? AVAudioPlayer(contentsOf: url) {
             player.volume = discVolume
             player.play()
             discPlayers.append(player)
             if discPlayers.count > 6 { discPlayers.removeFirst().stop() }
+            keepMusicPlaying()
             return
         }
         switch moment {
@@ -462,6 +528,8 @@ final class NativeAudio {
             discNoise(seconds: 0.4, gain: 0.09, delay: 0.1, sweepFrom: 2600, sweepTo: 1400, tremolo: 18)
             playTone(freq: 494, seconds: 0.3, gain: 0.12 * discVolume, delay: 0.55)
         }
+        // Disc is already sounding; now guarantee music underneath it.
+        keepMusicPlaying()
     }
 
     // MARK: - Boot logos (original, spoken in ContentView)
@@ -482,7 +550,6 @@ final class NativeAudio {
     /// Documents/disc/logo_liferocks.wav or logo_museai.wav
     /// (wav/mp3/m4a/aiff).
     func logo(_ moment: LogoMoment) {
-        keepMusicPlaying()
         activateSession()
         if let url = importedDiscURL(moment.importName),
            let player = try? AVAudioPlayer(contentsOf: url) {
@@ -490,9 +557,10 @@ final class NativeAudio {
             player.play()
             discPlayers.append(player)
             if discPlayers.count > 6 { discPlayers.removeFirst().stop() }
+            keepMusicPlaying()
             return
         }
-        guard discSoundsOn, discVolume > 0 else { return }
+        guard discSoundsOn, discVolume > 0 else { keepMusicPlaying(); return }
         switch moment {
         case .lifeRocks:
             discNoise(seconds: 1.4, gain: 0.06, delay: 0, sweepFrom: 600, sweepTo: 2400, tremolo: 3)
@@ -509,6 +577,7 @@ final class NativeAudio {
             }
             playTone(freq: 440, seconds: 1.0, gain: 0.08 * discVolume, delay: 0.64)
         }
+        keepMusicPlaying()
     }
 
     func footstep(surface: String) {
@@ -586,9 +655,10 @@ final class NativeAudio {
             if !player.isPlaying { player.play() }
             return
         }
-        guard let data = MusicData.data(theme),
+        guard let data = cachedData("music-\(theme)", load: { MusicData.data(theme) }),
               let next = try? AVAudioPlayer(data: data) else { return }
         next.numberOfLoops = -1
+        next.prepareToPlay()
         let target: Float = musicMuted ? 0 : musicVolume
         if let old = musicPlayer, old.isPlaying {
             // Crossfade old -> new over the disc seek: continuous music.

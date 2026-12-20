@@ -1,4 +1,6 @@
+import Combine
 import CoreHaptics
+import Foundation
 import GameController
 import UIKit
 
@@ -31,9 +33,9 @@ enum DualSenseHaptics {
     }
 
     static func start() {
-        if started { return }
-        started = true
         GCController.startWirelessControllerDiscovery(completionHandler: nil)
+        if started { prepare(); return }
+        started = true
         prepare()
     }
 
@@ -251,6 +253,162 @@ enum DualSenseHaptics {
             return [p(0.0, 0.09, 0.5, 0.6), p(0.16, 0.09, 0.6, 0.55), p(0.32, 0.14, 0.7, 0.5)]
         default:
             return [p(0.0, 0.06, 0.5, 0.6)]
+        }
+    }
+}
+
+// MARK: - Controller input (DualSense / extended / micro gamepads)
+
+
+enum ControllerAction: String, Equatable {
+    case north, south, east, west
+    case turnLeft, turnRight
+    case primary, back, square, voices
+    case menu, settings, chapters
+    case encourage, examine, listen, scan, complete
+    case connected, disconnected
+}
+
+struct ControllerEvent: Equatable {
+    let id: Int
+    let action: ControllerAction
+    let label: String
+}
+
+/// Polls GameController directly. Polling (rather than relying only on
+/// value-changed handlers) is deliberate: it keeps working inside
+/// LiveContainer and when a controller connects after launch.
+/// D-pad and left stick move with repeat; right stick turns;
+/// Cross/A interact, Circle/B back, Square/X new/encourage,
+/// Triangle/Y voices, L1/R1 turn, L2 listen, R2 scan,
+/// Create menu, Options settings, L3 examine, R3 complete chapter.
+final class ControllerInput: ObservableObject {
+    @Published var event: ControllerEvent?
+    @Published var status = "Checking for DualSense or another controller."
+
+    private var timer: Timer?
+    private var previousButtons: [String: Bool] = [:]
+    private var sequence = 0
+    private var wasConnected = false
+    private var lastDirection: ControllerAction?
+    private var lastDirectionAt = Date.distantPast
+    private var lastTurn: ControllerAction?
+    private var lastTurnAt = Date.distantPast
+
+    func start() {
+        DualSenseHaptics.start()
+        GCController.startWirelessControllerDiscovery(completionHandler: nil)
+        guard timer == nil else { poll(); return }
+        let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
+            self?.poll()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        poll()
+    }
+
+    private func emit(_ action: ControllerAction, _ label: String) {
+        sequence += 1
+        event = ControllerEvent(id: sequence, action: action, label: label)
+    }
+
+    private func setStatus(_ text: String) {
+        if status != text { status = text }
+    }
+
+    private func poll() {
+        let controllers = GCController.controllers()
+        guard let controller = controllers.first(where: { $0.extendedGamepad != nil || $0.microGamepad != nil }) else {
+            if wasConnected {
+                wasConnected = false
+                previousButtons = [:]
+                lastDirection = nil
+                lastTurn = nil
+                setStatus("No controller connected. Touch and keyboard ready.")
+                emit(.disconnected, "Controller disconnected. Touch and keyboard ready.")
+            } else {
+                setStatus("No controller connected. Touch and keyboard ready.")
+            }
+            return
+        }
+
+        let name = controller.vendorName ?? "Controller"
+        setStatus("\(name) connected. D-pad or left stick moves. Cross interacts. Triangle chooses voices. Circle goes back. Options opens settings.")
+        if !wasConnected {
+            wasConnected = true
+            previousButtons = [:]
+            emit(.connected, "\(name) connected. Cross interacts, Triangle chooses voices, D-pad moves.")
+        }
+
+        var states: [(String, Bool, ControllerAction, String)] = []
+        var direction: ControllerAction?
+        var turn: ControllerAction?
+
+        if let pad = controller.extendedGamepad {
+            states = [
+                ("a", pad.buttonA.isPressed, .primary, "Cross"),
+                ("b", pad.buttonB.isPressed, .back, "Circle"),
+                ("x", pad.buttonX.isPressed, .square, "Square"),
+                ("y", pad.buttonY.isPressed, .voices, "Triangle"),
+                ("l1", pad.leftShoulder.isPressed, .turnLeft, "L1"),
+                ("r1", pad.rightShoulder.isPressed, .turnRight, "R1"),
+                ("l2", pad.leftTrigger.value > 0.45, .listen, "L2"),
+                ("r2", pad.rightTrigger.value > 0.45, .scan, "R2"),
+                ("create", pad.buttonOptions?.isPressed ?? false, .menu, "Create"),
+                ("options", pad.buttonMenu.isPressed, .settings, "Options"),
+                ("l3", pad.leftThumbstickButton?.isPressed ?? false, .examine, "L3"),
+                ("r3", pad.rightThumbstickButton?.isPressed ?? false, .complete, "R3"),
+            ]
+            if pad.dpad.up.isPressed { direction = .north }
+            else if pad.dpad.down.isPressed { direction = .south }
+            else if pad.dpad.left.isPressed { direction = .west }
+            else if pad.dpad.right.isPressed { direction = .east }
+            else {
+                let x = pad.leftThumbstick.xAxis.value
+                let y = pad.leftThumbstick.yAxis.value
+                if max(abs(x), abs(y)) > 0.55 {
+                    direction = abs(y) >= abs(x) ? (y > 0 ? .north : .south) : (x > 0 ? .east : .west)
+                }
+            }
+            let rx = pad.rightThumbstick.xAxis.value
+            if rx < -0.6 { turn = .turnLeft }
+            else if rx > 0.6 { turn = .turnRight }
+        } else if let pad = controller.microGamepad {
+            states = [
+                ("a", pad.buttonA.isPressed, .primary, "Cross"),
+                ("x", pad.buttonX.isPressed, .square, "Square"),
+                ("options", pad.buttonMenu.isPressed, .settings, "Options"),
+            ]
+            if pad.dpad.up.isPressed { direction = .north }
+            else if pad.dpad.down.isPressed { direction = .south }
+            else if pad.dpad.left.isPressed { direction = .west }
+            else if pad.dpad.right.isPressed { direction = .east }
+        }
+
+        for (key, pressed, action, label) in states {
+            let wasPressed = previousButtons[key] ?? false
+            if pressed && !wasPressed { emit(action, label) }
+            previousButtons[key] = pressed
+        }
+
+        let now = Date()
+        if let direction {
+            if direction != lastDirection || now.timeIntervalSince(lastDirectionAt) >= 0.30 {
+                emit(direction, direction.rawValue.capitalized)
+                lastDirection = direction
+                lastDirectionAt = now
+            }
+        } else {
+            lastDirection = nil
+        }
+        if let turn {
+            if turn != lastTurn || now.timeIntervalSince(lastTurnAt) >= 0.38 {
+                emit(turn, turn == .turnLeft ? "Turn left" : "Turn right")
+                lastTurn = turn
+                lastTurnAt = now
+            }
+        } else {
+            lastTurn = nil
         }
     }
 }

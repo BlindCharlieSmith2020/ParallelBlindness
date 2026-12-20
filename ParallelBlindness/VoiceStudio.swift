@@ -51,15 +51,59 @@ final class VoiceStudio: ObservableObject {
     /// from ToBe Said and any other TTS app that registers system-wide.
     /// English first, then every other language by name. No WAV imports
     /// needed for cloned voices; they appear here as installed voices.
-    var availableVoices: [AVSpeechSynthesisVoice] {
+    private var cachedVoices: [AVSpeechSynthesisVoice]?
+
+    var cachedVoiceCount: Int? { cachedVoices?.count }
+
+    func refreshVoices() {
+        cachedVoices = nil
+        objectWillChange.send()
+        preloadVoices()
+    }
+
+    /// Enumerate/sort installed voices in the background at startup so
+    /// opening Voice selections never freezes or waits silently.
+    func preloadVoices() {
+        guard cachedVoices == nil else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let voices = Self.sortedVoices()
+            DispatchQueue.main.async {
+                guard let self, self.cachedVoices == nil else { return }
+                self.cachedVoices = voices
+                self.objectWillChange.send()
+            }
+        }
+    }
+
+    private static func sortedVoices() -> [AVSpeechSynthesisVoice] {
         let order = ["en-NZ", "en-AU", "en-GB", "en-US"]
         return AVSpeechSynthesisVoice.speechVoices().sorted {
-            let a = order.firstIndex(of: $0.language) ?? ( $0.language.hasPrefix("en") ? 50 : 99)
-            let b = order.firstIndex(of: $1.language) ?? ( $1.language.hasPrefix("en") ? 50 : 99)
+            let a = order.firstIndex(of: $0.language) ?? ($0.language.hasPrefix("en") ? 50 : 99)
+            let b = order.firstIndex(of: $1.language) ?? ($1.language.hasPrefix("en") ? 50 : 99)
             if a != b { return a < b }
             if $0.language != $1.language { return $0.language < $1.language }
             return $0.name < $1.name
         }
+    }
+
+    var availableVoices: [AVSpeechSynthesisVoice] {
+        if let cachedVoices { return cachedVoices }
+        let voices = Self.sortedVoices()
+        cachedVoices = voices
+        return voices
+    }
+
+    func voiceName(for character: String) -> String {
+        let id = settings[character]?.voiceID ?? ""
+        if id.isEmpty { return "Default en-NZ" }
+        return availableVoices.first(where: { $0.identifier == id })?.name ?? "Saved voice"
+    }
+
+    func selectVoice(_ voiceID: String, for character: String) {
+        if settings[character] == nil { settings[character] = CharacterVoice() }
+        settings[character]?.voiceID = voiceID
+        save()
+        test(character)
     }
 
     /// Charlie's own created voice files (e.g. from his ToBe voice app).
@@ -120,13 +164,14 @@ final class VoiceStudio: ObservableObject {
         }
     }
 
-    func speak(_ text: String, character: String) {
+    func speak(_ text: String, character: String, interrupt: Bool = true) {
         if playImportedWAV(character: character, text: text) { return }
         let key = Self.characters.contains(character) ? character : "Narrator"
         let setting = settings[key] ?? CharacterVoice()
         SpeechBridge.shared.speak(text: text, pitch: setting.pitch, rate: setting.rate,
                                   volume: setting.volume,
-                                  voiceName: setting.voiceID.isEmpty ? nil : setting.voiceID)
+                                  voiceName: setting.voiceID.isEmpty ? nil : setting.voiceID,
+                                  interrupt: interrupt)
     }
 
     func test(_ character: String) {

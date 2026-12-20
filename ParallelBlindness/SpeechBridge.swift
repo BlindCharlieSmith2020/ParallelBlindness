@@ -19,7 +19,7 @@ final class SpeechBridge: NSObject, ObservableObject {
         // if the game audio engine is unavailable (e.g. LiveContainer).
     }
 
-    func speak(text: String, pitch: Double, rate: Double, volume: Double, voiceName: String?) {
+    func speak(text: String, pitch: Double, rate: Double, volume: Double, voiceName: String?, interrupt: Bool = false) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let session = AVAudioSession.sharedInstance()
@@ -44,6 +44,7 @@ final class SpeechBridge: NSObject, ObservableObject {
                 ?? AVSpeechSynthesisVoice(language: "en-GB")
         }
         lastSpoken = trimmed
+        if interrupt { synthesizer.stopSpeaking(at: .immediate) }
         synthesizer.speak(utterance)
     }
 

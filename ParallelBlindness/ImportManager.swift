@@ -55,56 +55,90 @@ final class ImportManager: ObservableObject {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
-    func refresh() {
-        var found: [String] = []
-        for slot in ImportSlots.all {
-            let dir = documentsURL.appendingPathComponent(slot.folder, isDirectory: true)
-            let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-            for file in files.sorted() {
-                let path = dir.appendingPathComponent(file).path
-                let size = Self.fileSize(atPath: path)
-                found.append("\(slot.title): \(file), \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))")
-            }
-        }
-        imported = found
+    private func announceStatus(_ text: String) {
+        status = text
+        VoiceStudio.shared.speak(text, character: "Parallel Charlie", interrupt: true)
     }
 
-    /// Copies a picked file into the slot folder. Validates by extension
-    /// after picking, so no file is greyed out in the picker.
+    /// Scan import folders off the main thread; never a silent wait.
+    func refresh(announce: Bool = false) {
+        if announce { announceStatus("Loading imported files. Checking every import folder.") }
+        let documents = documentsURL
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var found: [String] = []
+            for slot in ImportSlots.all {
+                let dir = documents.appendingPathComponent(slot.folder, isDirectory: true)
+                let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+                for file in files.sorted() {
+                    let path = dir.appendingPathComponent(file).path
+                    let size = Self.fileSize(atPath: path)
+                    found.append("\(slot.title): \(file), \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))")
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.imported = found
+                if announce {
+                    self.announceStatus("Imported files loaded. \(found.count) file\(found.count == 1 ? "" : "s") found.")
+                }
+            }
+        }
+    }
+
+    /// Copies a picked file into the slot folder off the main thread,
+    /// with spoken progress at start, success and failure. Validates
+    /// by extension after picking, so no file is greyed out.
     func importFile(_ url: URL, into slot: ImportSlot) {
         let ext = url.pathExtension.lowercased()
         guard slot.acceptedExtensions.contains(ext) else {
-            status = "Error: \(url.lastPathComponent) is a .\(ext) file. \(slot.title) accepts \(slot.acceptedExtensions.joined(separator: ", ")). Nothing was imported."
+            announceStatus("Error: \(url.lastPathComponent) is a .\(ext) file. \(slot.title) accepts \(slot.acceptedExtensions.joined(separator: ", ")). Nothing was imported.")
             Haptics.play("error")
             return
         }
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let dir = documentsURL.appendingPathComponent(slot.folder, isDirectory: true)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let destination = dir.appendingPathComponent(url.lastPathComponent)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
+        announceStatus("Importing \(url.lastPathComponent) into \(slot.title). Please wait, disc seeking.")
+        NativeAudio.shared.disc(.loading)
+        let documents = documentsURL
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let dir = documents.appendingPathComponent(slot.folder, isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let destination = dir.appendingPathComponent(url.lastPathComponent)
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+                try FileManager.default.copyItem(at: url, to: destination)
+                let size = Self.fileSize(atPath: destination.path)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.announceStatus("Imported \(url.lastPathComponent) into \(slot.title), \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)).")
+                    Haptics.play("success")
+                    self.refresh()
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.announceStatus("Error importing \(url.lastPathComponent): \(error.localizedDescription)")
+                    Haptics.play("error")
+                }
             }
-            status = "Importing \(url.lastPathComponent) into \(slot.title)…"
-            try FileManager.default.copyItem(at: url, to: destination)
-            let size = Self.fileSize(atPath: destination.path)
-            status = "Imported \(url.lastPathComponent) into \(slot.title), \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))."
-            Haptics.play("success")
-            refresh()
-        } catch {
-            status = "Error importing \(url.lastPathComponent): \(error.localizedDescription)"
-            Haptics.play("error")
         }
     }
 
     func deleteAllImports() {
-        for slot in ImportSlots.all {
-            let dir = documentsURL.appendingPathComponent(slot.folder, isDirectory: true)
-            try? FileManager.default.removeItem(at: dir)
+        announceStatus("Deleting imported files. Please wait.")
+        let documents = documentsURL
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            for slot in ImportSlots.all {
+                let dir = documents.appendingPathComponent(slot.folder, isDirectory: true)
+                try? FileManager.default.removeItem(at: dir)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.announceStatus("All imported files deleted. The game itself is unchanged.")
+                self.refresh()
+            }
         }
-        status = "All imported files deleted. The game itself is unchanged."
-        refresh()
     }
 }

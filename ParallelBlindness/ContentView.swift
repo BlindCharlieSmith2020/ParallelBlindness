@@ -1,11 +1,21 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Native Parallel Blindness: full Swift game like Joyomon.
 /// HTML build remains only as a fallback in Settings.
+///
+/// Input repair: no accessibility container wraps the boot screen or
+/// movement pad (a labelled container swallowed VoiceOver focus, so
+/// touch double-taps did nothing), hardware keyboard commands are
+/// captured explicitly, and DualSense/extended/micro controllers are
+/// polled by ControllerInput. Every input path gives immediate
+/// spoken, sound and haptic feedback, and every loading change is
+/// announced with disc sound first — no silent waits.
 struct ContentView: View {
     @StateObject private var game = NativeGame()
     @StateObject private var imports = ImportManager()
+    @StateObject private var controller = ControllerInput()
     @State private var showingMenu = false
     @State private var showingVoices = false
     @State private var showingChapters = false
@@ -21,11 +31,40 @@ struct ContentView: View {
     /// 0 disc ready, 1 LifeRocks Ltd logo, 2 MuseAI cooperation
     /// logo, 3 Parallel Blindness portal-rings disc boot.
     @State private var bootLogoStage = 0
+    @State private var bootInProgress = false
+    @State private var bootToken = 0
+    @State private var inputStatus = "Input ready. Touch, keyboard and controller listening."
+    @State private var loadingText = ""
+    @State private var inputStarted = false
+    @AccessibilityFocusState private var accessibilityFocus: String?
+
+    private var sheetOpen: Bool {
+        showingMenu || showingVoices || showingChapters || showingSettings
+            || showingImports || showingHTML || showingChat
+    }
 
     var body: some View {
-        if !booted {
-            bootView
-        } else {
+        Group {
+            if !booted {
+                bootView
+            } else {
+                mainView
+            }
+        }
+        .background(
+            KeyboardCaptureView(enabled: !sheetOpen) { handleKey($0) }
+                .frame(width: 1, height: 1)
+                .accessibilityHidden(true)
+        )
+        .onAppear { startInput() }
+        .onReceive(controller.$event) { event in
+            if let event { handleController(event) }
+        }
+    }
+
+    // MARK: - Main screen
+
+    private var mainView: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -44,24 +83,34 @@ struct ContentView: View {
                     Text(game.status)
                         .font(.footnote)
                         .accessibilityLabel("Status. \(game.status)")
+                    if !loadingText.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(loadingText)
+                        }
+                        .accessibilityLabel("Loading. \(loadingText)")
+                    }
+                    Text(inputStatus)
+                        .font(.footnote)
+                        .accessibilityLabel("Input. \(inputStatus)")
+                    Text(controller.status)
+                        .font(.footnote)
 
                     if !started {
-                        Button("Play with voices") {
-                            started = true
-                            NativeAudio.shared.start()
-                            NativeAudio.shared.disc(.loading)
-                            game.continueGame(playLoading: false)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityHint("Starts the native game with character voices, music, sonar and footsteps.")
-                        Button("Voice selections") { showingVoices = true }
+                        Button("Play with voices") { playWithVoices(source: "Touch") }
+                            .buttonStyle(.borderedProminent)
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .accessibilityFocused($accessibilityFocus, equals: "play")
+                            .accessibilityHint("Starts the native game with character voices, music, sonar and footsteps. Keyboard P, DualSense Cross.")
+                        Button("Voice selections") { openVoices(source: "Touch") }
                             .buttonStyle(.bordered)
-                        Button("New game chapter one") {
-                            started = true
-                            NativeAudio.shared.disc(.loading)
-                            game.startChapter(1, playLoading: false)
-                        }
-                        .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .accessibilityFocused($accessibilityFocus, equals: "voices")
+                            .accessibilityHint("Choose a character, then choose from every installed voice. Keyboard V, DualSense Triangle.")
+                        Button("New game chapter one") { newGame(source: "Touch") }
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .accessibilityHint("Keyboard N, DualSense Square.")
                     }
 
                     if let battle = game.battle {
@@ -71,21 +120,21 @@ struct ContentView: View {
                         actionRow
                     }
 
-                    HStack {
-                        Button("Menu") { showingMenu = true }
-                        Button("Chapters") { showingChapters = true }
-                        Button("Voices") { showingVoices = true }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 10) {
+                        Button("Menu") { openMenu(source: "Touch") }
+                        Button("Chapters") { openChapters(source: "Touch") }
+                        Button("Voices") { openVoices(source: "Touch") }
+                        Button("Settings — voices, sonar, music, haptics") { openSettings(source: "Touch") }
+                            .accessibilityHint("Opens settings with per-character voice selections, sonar, music and haptics. Keyboard G, DualSense Options.")
                     }
                     .buttonStyle(.bordered)
-                    Button("Settings — voices, sonar, music, haptics") { showingSettings = true }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityHint("Opens settings with per-character voice selections, sonar, music and haptics.")
+                    .controlSize(.large)
 
-                    Text(DualSenseHaptics.controllerDescription)
+                    Text("Keyboard: arrows or W A S D move, Q and E turn, Enter or F interact, V voices, M menu, C chapters, G settings, H encourage, X examine, L listen, R scan, Escape stops speech. DualSense: D-pad or left stick moves, right stick turns, Cross interacts, Circle back, Square encourage, Triangle voices, L1 and R1 turn, L2 listen, R2 scan, Create menu, Options settings.")
                         .font(.footnote)
                     Text(NativeAudio.shared.musicStatus)
-                    Text("CC0 music and sounds, licence log in app files. Music keeps playing through disc loading, doors and cutscenes — no ducking, no stopping; adjust volumes here.")
                         .font(.footnote)
+                    Text("CC0 music and sounds, licence log in app files. Music keeps playing through disc loading, doors and cutscenes — no ducking, no stopping; adjust volumes in Settings.")
                         .font(.footnote)
                 }
                 .padding()
@@ -94,15 +143,15 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button("Stop speech") { SpeechBridge.shared.stop() }
-                    Button("Test voice") { VoiceStudio.shared.test("Parallel Charlie") }
-                    Button("Import files") {
-                        imports.refresh()
-                        showingImports = true
+                    Button("Stop speech") { stopSpeech(source: "Touch") }
+                    Button("Test voice") {
+                        feedback("Testing Parallel Charlie voice.")
+                        VoiceStudio.shared.test("Parallel Charlie")
                     }
+                    Button("Import files") { openImports(source: "Touch") }
                 }
             }
-            .sheet(isPresented: $showingMenu, onDismiss: { if started { NativeAudio.shared.disc(.menuReturn) } }) { MenuView(game: game) }
+            .sheet(isPresented: $showingMenu, onDismiss: { sheetReturned("Menu") }) { MenuView(game: game) }
             .sheet(isPresented: $showingChat) {
                 NavigationStack {
                     VStack(alignment: .leading, spacing: 12) {
@@ -113,6 +162,7 @@ struct ContentView: View {
                         TextField("Ask about encouragement, portal, eeffoc, voices…", text: $chatTopic)
                             .textFieldStyle(.roundedBorder)
                         Button("Send") {
+                            feedback("Sending chat message.")
                             game.chat(chatTopic.isEmpty ? "hello" : chatTopic)
                             chatTopic = ""
                         }
@@ -128,12 +178,12 @@ struct ContentView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingVoices, onDismiss: { if started { NativeAudio.shared.disc(.menuReturn) } }) { VoiceStudioView() }
-            .sheet(isPresented: $showingChapters) { ChaptersView(game: game, started: $started) }
-            .sheet(isPresented: $showingSettings, onDismiss: { if started { NativeAudio.shared.disc(.menuReturn) } }) {
+            .sheet(isPresented: $showingVoices, onDismiss: { sheetReturned("Voice selections") }) { VoiceStudioView() }
+            .sheet(isPresented: $showingChapters, onDismiss: { sheetReturned("Chapters") }) { ChaptersView(game: game, started: $started) }
+            .sheet(isPresented: $showingSettings, onDismiss: { sheetReturned("Settings") }) {
                 SettingsView(game: game, showingHTML: $showingHTML)
             }
-            .sheet(isPresented: $showingImports, onDismiss: { if started { NativeAudio.shared.disc(.menuReturn) } }) { ImportView(imports: imports) }
+            .sheet(isPresented: $showingImports, onDismiss: { sheetReturned("Import files") }) { ImportView(imports: imports) }
             .sheet(isPresented: $showingHTML) {
                 NavigationStack {
                     GameWebView(status: $htmlStatus)
@@ -145,154 +195,564 @@ struct ContentView: View {
                         }
                 }
             }
-            .onAppear { imports.refresh() }
-        }
         }
     }
 
-    /// First screen: original disc-console boot homage. Two portal
-    /// rings and two Charlies, drawn in SwiftUI — no Sony logo, text
-    /// or sounds. Fully spoken for VoiceOver.
+    // MARK: - Boot screen
+
+    /// First screen: original disc-console boot homage. Buttons are
+    /// individual accessibility elements — never wrap this screen in
+    /// a labelled accessibility container.
     private var bootView: some View {
-        VStack(spacing: 22) {
-            Spacer()
-            if bootLogoStage == 1 {
-                // LifeRocks Ltd visual logo: rising sun over a heart.
-                ZStack {
-                    Circle().fill(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 150, height: 150)
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 72)).foregroundColor(.red)
-                        .offset(y: 14)
+        ScrollView {
+            VStack(spacing: 20) {
+                Spacer(minLength: 24)
+                if bootLogoStage == 1 {
+                    ZStack {
+                        Circle().fill(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 150, height: 150)
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 72)).foregroundColor(.red)
+                            .offset(y: 14)
+                    }
+                    .accessibilityHidden(true)
+                    Text("LifeRocks Ltd")
+                        .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Life rocks.")
+                        .font(.headline)
+                } else if bootLogoStage == 2 {
+                    ZStack {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 110)).foregroundColor(.purple)
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 34)).foregroundColor(.orange)
+                            .offset(x: 74, y: -52)
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 24)).foregroundColor(.blue)
+                            .offset(x: -78, y: 44)
+                    }
+                    .accessibilityHidden(true)
+                    Text("in cooperation with")
+                        .font(.headline)
+                    Text("MuseAI")
+                        .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                } else {
+                    ZStack {
+                        Circle().stroke(LinearGradient(colors: [.purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 10)
+                            .frame(width: 170, height: 170).offset(x: -34)
+                        Circle().stroke(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 10)
+                            .frame(width: 170, height: 170).offset(x: 34)
+                        Circle().fill(Color.primary).frame(width: 26, height: 26).offset(x: -20, y: 6)
+                        Circle().fill(Color.primary).frame(width: 26, height: 26).offset(x: 20, y: 6)
+                    }
+                    .accessibilityHidden(true)
+                    Text("Parallel Blindness")
+                        .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Twice the awesomeness, on one disc.")
+                        .font(.headline)
+                    Text("Logo: two overlapping portal rings, one purple and blue, one orange and pink, with two Charlies side by side.")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
                 }
-                .accessibilityHidden(true)
-                Text("LifeRocks Ltd")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Text("Life rocks.")
-                    .font(.headline)
-            } else if bootLogoStage == 2 {
-                // MuseAI cooperation visual logo: sparkle constellation.
-                ZStack {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 110)).foregroundColor(.purple)
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 34)).foregroundColor(.orange)
-                        .offset(x: 74, y: -52)
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 24)).foregroundColor(.blue)
-                        .offset(x: -78, y: 44)
+                Text(bootStage)
+                    .multilineTextAlignment(.center)
+                    .accessibilityLabel("Boot status. \(bootStage)")
+                if bootInProgress || !loadingText.isEmpty {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text(loadingText.isEmpty ? bootStage : loadingText)
+                    }
+                    .accessibilityLabel("Loading. \(loadingText.isEmpty ? bootStage : loadingText)")
                 }
-                .accessibilityHidden(true)
-                Text("in cooperation with")
-                    .font(.headline)
-                Text("MuseAI")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-            } else {
-            ZStack {
-                Circle().stroke(LinearGradient(colors: [.purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 10)
-                    .frame(width: 170, height: 170).offset(x: -34)
-                Circle().stroke(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 10)
-                    .frame(width: 170, height: 170).offset(x: 34)
-                Circle().fill(Color.primary).frame(width: 26, height: 26).offset(x: -20, y: 6)
-                Circle().fill(Color.primary).frame(width: 26, height: 26).offset(x: 20, y: 6)
-            }
-            .accessibilityHidden(true)
-            Text("Parallel Blindness")
-                .font(.largeTitle.bold())
-                .accessibilityAddTraits(.isHeader)
-            Text("Twice the awesomeness, on one disc.")
-                .font(.headline)
-            }
-            Text(bootStage)
-                .accessibilityLabel("Boot status. \(bootStage)")
-            Button("Insert disc and boot") { bootDisc() }
+                Text(inputStatus)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .accessibilityLabel("Input. \(inputStatus)")
+                Text(controller.status)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+
+                Button(bootInProgress ? "Booting — please wait, or Skip boot" : "Insert disc and boot") {
+                    bootDisc(source: "Touch")
+                }
                 .buttonStyle(.borderedProminent)
-                .accessibilityHint("Plays the boot logos: LifeRocks Ltd, in cooperation with MuseAI, then the original disc boot with tray, spin-up, laser seeking and the Parallel Blindness chime, music playing underneath. Then the main menu appears.")
-            Button("Skip boot") {
-                NativeAudio.shared.playMusic(theme: "home")
-                booted = true
+                .frame(maxWidth: .infinity, minHeight: 58)
+                .disabled(bootInProgress)
+                .accessibilityFocused($accessibilityFocus, equals: "insert")
+                .accessibilityHint("Plays LifeRocks Ltd, in cooperation with MuseAI, then the disc boot, music underneath, then the main menu. Keyboard Enter, DualSense Cross.")
+
+                Button("Voice selections") { openVoices(source: "Touch") }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .accessibilityFocused($accessibilityFocus, equals: "voices")
+                    .accessibilityHint("Skip straight to choosing character voices. Keyboard V, DualSense Triangle.")
+
+                Button("Skip boot") { skipBoot(source: "Touch") }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .accessibilityHint("Go straight to the main menu. Keyboard Escape, DualSense Circle.")
+                Spacer(minLength: 24)
             }
-                .buttonStyle(.bordered)
-            Spacer()
+            .padding()
         }
-        .padding()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(bootLogoStage == 1 ? "LifeRocks Ltd logo. A red heart over a rising yellow-orange sun. Life rocks."
-                : bootLogoStage == 2 ? "In cooperation with MuseAI logo. Purple sparkles with orange and blue stars."
-                : "Parallel Blindness boot screen. Logo: two overlapping portal rings, one purple and blue, one orange and pink, with two Charlies side by side in the middle.")
     }
 
-    private func bootDisc() {
+    private func bootDisc(source: String) {
+        guard !bootInProgress else {
+            feedback("\(source) received. Already booting. \(bootStage) Skip boot is ready.")
+            return
+        }
+        bootInProgress = true
+        bootToken += 1
+        let token = bootToken
+        // Immediate disc sound and spoken progress before anything else.
+        NativeAudio.shared.disc(.loading)
+        setLoading("Loading. Inserting disc. LifeRocks Ltd logo next.", percent: 5)
         NativeAudio.shared.start()
-        // Music first, then the disc loads over it — Charlie wants
-        // music playing whilst it's loading, no ducking, no stopping.
         NativeAudio.shared.playMusic(theme: "home")
-        // Opening logos over the music, each visual, audio and spoken:
-        // LifeRocks Ltd, then in cooperation with MuseAI, then the
-        // Parallel Blindness disc boot itself.
-        bootLogoStage = 1
-        bootStage = "LifeRocks Ltd."
-        NativeAudio.shared.logo(.lifeRocks)
-        VoiceStudio.shared.speak("LifeRocks Ltd. Life rocks.", character: "Parallel Charlie")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.1) {
+
+        func stage(_ delay: Double, _ body: @escaping () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard token == bootToken, !booted else { return }
+                body()
+            }
+        }
+        stage(0.15) {
+            bootLogoStage = 1
+            bootStage = "LifeRocks Ltd. Life rocks."
+            setLoading("Loading, 25 percent. LifeRocks Ltd.", percent: 25)
+            NativeAudio.shared.logo(.lifeRocks)
+        }
+        stage(1.25) {
             bootLogoStage = 2
             bootStage = "In cooperation with MuseAI."
+            setLoading("Loading, 50 percent. In cooperation with MuseAI.", percent: 50)
             NativeAudio.shared.logo(.museAI)
-            VoiceStudio.shared.speak("In cooperation with MuseAI.", character: "Parallel Charlie")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+        stage(2.25) {
             bootLogoStage = 3
+            bootStage = "Tray closing. Disc spinning up. Laser seeking."
+            setLoading("Loading, 75 percent. Parallel Blindness disc spinning up, laser seeking.", percent: 75)
             NativeAudio.shared.disc(.bootLogo)
-            bootStage = "Tray closing. Disc spinning up."
-            VoiceStudio.shared.speak("Parallel Blindness. Disc loading.", character: "Parallel Charlie")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5.4) { bootStage = "Laser seeking. Reading the disc." }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7.0) { bootStage = "Parallel Blindness." }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8.4) {
+        stage(3.35) {
+            bootStage = "Parallel Blindness. Main menu loaded."
+            setLoading("Loaded, 100 percent. Main menu. Play with voices, voice selections, or new game chapter one.", percent: 100)
+        }
+        stage(3.75) {
             booted = true
-            VoiceStudio.shared.speak("Parallel Blindness. Main menu. Play with voices, voice selections, or new game chapter one.", character: "Parallel Charlie")
+            bootInProgress = false
+            loadingText = ""
+            inputStatus = "Main menu ready. Play with voices, Voice selections, or New game chapter one."
+            focusSoon("play")
         }
     }
 
-    private var movementPad: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Spacer()
-                Button("North") { game.move(.north) }
-                Spacer()
-            }
-            HStack {
-                Button("West") { game.move(.west) }
-                Button("Turn left") { game.turn(left: true) }
-                Button("Interact") { game.interact() }
-                    .buttonStyle(.borderedProminent)
-                Button("Turn right") { game.turn(left: false) }
-                Button("East") { game.move(.east) }
-            }
-            HStack {
-                Spacer()
-                Button("South") { game.move(.south) }
-                Spacer()
+    private func skipBoot(source: String) {
+        bootToken += 1
+        bootInProgress = false
+        NativeAudio.shared.disc(.menuReturn)
+        NativeAudio.shared.playMusic(theme: "home")
+        booted = true
+        loadingText = ""
+        feedback("\(source) received. Boot skipped. Main menu loaded. Play with voices, voice selections, or new game chapter one.")
+        focusSoon("play")
+    }
+
+    // MARK: - Feedback and loading
+
+    private func feedback(_ text: String, speak: Bool = true) {
+        inputStatus = text
+        NativeAudio.shared.earcon("object")
+        Haptics.play("select")
+        if speak {
+            VoiceStudio.shared.speak(text, character: "Parallel Charlie", interrupt: true)
+        }
+    }
+
+    private func setLoading(_ text: String, percent: Int) {
+        loadingText = text
+        inputStatus = text
+        Haptics.play("button")
+        VoiceStudio.shared.speak(text, character: "Parallel Charlie", interrupt: true)
+        if percent >= 100 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                if loadingText == text { loadingText = "" }
             }
         }
-        .buttonStyle(.bordered)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Movement pad. North, west, east, south, turn left, turn right, interact.")
+    }
+
+    private func focusSoon(_ id: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            accessibilityFocus = id
+        }
+    }
+
+    private func startInput() {
+        controller.start()
+        DualSenseHaptics.start()
+        NativeAudio.shared.start()
+        NativeAudio.shared.preload()
+        VoiceStudio.shared.preloadVoices()
+        game.preloadChapter(game.chapterNumber)
+        imports.refresh()
+        guard !inputStarted else { return }
+        inputStarted = true
+        focusSoon(booted ? "play" : "insert")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if !booted && !bootInProgress {
+                feedback("Parallel Blindness boot screen loaded. Insert disc and boot, Voice selections, or Skip boot. Keyboard Enter boots, V chooses voices. DualSense Cross boots, Triangle chooses voices.")
+            }
+        }
+    }
+
+    private func sheetReturned(_ name: String) {
+        if started { NativeAudio.shared.disc(.menuReturn) }
+        loadingText = ""
+        inputStatus = "\(name) closed. \(started ? game.status : "Main menu ready.")"
+        VoiceStudio.shared.speak(inputStatus, character: "Parallel Charlie", interrupt: true)
+        focusSoon(started ? "play" : "voices")
+    }
+
+    private func closeSheets(source: String) {
+        showingMenu = false
+        showingVoices = false
+        showingChapters = false
+        showingSettings = false
+        showingImports = false
+        showingHTML = false
+        showingChat = false
+        feedback("\(source) received. Closing sheet. Back to Parallel Blindness.")
+    }
+
+    // MARK: - Actions shared by touch, keyboard and controller
+
+    private func playWithVoices(source: String) {
+        guard !started else {
+            feedback("\(source) received. Game already started. \(game.status)")
+            return
+        }
+        started = true
+        NativeAudio.shared.disc(.loading)
+        setLoading("\(source) received. Loading game with voices. Disc seeking.", percent: 10)
+        NativeAudio.shared.start()
+        game.continueGame(playLoading: false)
+        loadingText = ""
+        inputStatus = "Game loaded. \(game.status)"
+    }
+
+    private func newGame(source: String) {
+        started = true
+        NativeAudio.shared.disc(.loading)
+        setLoading("\(source) received. Loading new game chapter one. Disc seeking.", percent: 10)
+        game.startChapter(1, playLoading: false)
+        loadingText = ""
+        inputStatus = "New game loaded. \(game.status)"
+    }
+
+    private func openVoices(source: String) {
+        NativeAudio.shared.disc(.loading)
+        setLoading("\(source) received. Loading voice selections. Choose a character, then a voice.", percent: 20)
+        VoiceStudio.shared.preloadVoices()
+        if !booted {
+            bootToken += 1
+            bootInProgress = false
+            booted = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                showingVoices = true
+                loadingText = ""
+            }
+        } else {
+            showingVoices = true
+            loadingText = ""
+        }
+    }
+
+    private func openMenu(source: String) {
+        feedback("\(source) received. Opening menu. Party, bag, shop, quest and save slots.")
+        showingMenu = true
+    }
+
+    private func openChapters(source: String) {
+        NativeAudio.shared.disc(.loading)
+        setLoading("\(source) received. Loading chapters. Chapter \(game.unlocked) unlocked.", percent: 20)
+        showingChapters = true
+        loadingText = ""
+    }
+
+    private func openSettings(source: String) {
+        feedback("\(source) received. Opening settings. Voices, sonar, music, disc loading and haptics.")
+        showingSettings = true
+    }
+
+    private func openImports(source: String) {
+        NativeAudio.shared.disc(.loading)
+        setLoading("\(source) received. Loading import files.", percent: 20)
+        imports.refresh(announce: true)
+        showingImports = true
+        loadingText = ""
+    }
+
+    private func stopSpeech(source: String) {
+        SpeechBridge.shared.stop()
+        inputStatus = "\(source) received. Speech stopped. Input ready."
+        NativeAudio.shared.earcon("object")
+        Haptics.play("button")
+    }
+
+    private func performMove(_ direction: Direction, source: String) {
+        inputStatus = "\(source) \(direction.rawValue). Moving."
+        Haptics.play("button")
+        game.move(direction)
+        inputStatus = game.status
+    }
+
+    private func performTurn(left: Bool, source: String) {
+        inputStatus = "\(source) turn \(left ? "left" : "right")."
+        game.turn(left: left)
+        inputStatus = game.status
+    }
+
+    private func performInteract(source: String) {
+        inputStatus = "\(source) interact."
+        Haptics.play("select")
+        game.interact()
+        inputStatus = game.status
+    }
+
+    // MARK: - Keyboard
+
+    private func handleKey(_ raw: String) {
+        let key = raw.lowercased()
+        if sheetOpen {
+            if key == UIKeyCommand.inputEscape.lowercased() {
+                closeSheets(source: "Keyboard Escape")
+            }
+            return
+        }
+        if !booted {
+            switch key {
+            case "\r", " ", "p":
+                bootDisc(source: "Keyboard Enter")
+            case "v":
+                openVoices(source: "Keyboard V")
+            case UIKeyCommand.inputEscape.lowercased(), "s":
+                skipBoot(source: "Keyboard Escape")
+            default:
+                feedback("Keyboard \(raw) received. Enter boots, V chooses voices, Escape skips boot.")
+            }
+            return
+        }
+        if game.battle != nil {
+            switch key {
+            case "\r", " ", "f", "h": game.battleMove("Hug")
+            case "e": game.battleMove("Eeffoc Splash")
+            case "b": game.battleMove("Steady Breath")
+            case "c": game.battleMove("Courage")
+            case UIKeyCommand.inputEscape.lowercased(): game.battleMove("Flee")
+            case "v": openVoices(source: "Keyboard V")
+            default: feedback("Keyboard \(raw) received. Battle: Enter hug, E eeffoc splash, B steady breath, C courage, Escape flee.")
+            }
+            inputStatus = game.status
+            return
+        }
+        switch key {
+        case UIKeyCommand.inputUpArrow.lowercased(), "w":
+            if started { performMove(.north, source: "Keyboard") } else { feedback("Keyboard north received. Press P to play, or V for voices.") }
+        case UIKeyCommand.inputDownArrow.lowercased(), "s":
+            if started { performMove(.south, source: "Keyboard") } else { feedback("Keyboard south received. Press P to play, or V for voices.") }
+        case UIKeyCommand.inputLeftArrow.lowercased(), "a":
+            if started { performMove(.west, source: "Keyboard") } else { feedback("Keyboard west received. Press P to play, or V for voices.") }
+        case UIKeyCommand.inputRightArrow.lowercased(), "d":
+            if started { performMove(.east, source: "Keyboard") } else { feedback("Keyboard east received. Press P to play, or V for voices.") }
+        case "q":
+            if started { performTurn(left: true, source: "Keyboard Q") } else { feedback("Keyboard Q received. Press P to play first.") }
+        case "e":
+            if started { performTurn(left: false, source: "Keyboard E") } else { feedback("Keyboard E received. Press P to play first.") }
+        case "\r", " ", "f", "t":
+            if started { performInteract(source: "Keyboard Enter") } else { playWithVoices(source: "Keyboard Enter") }
+        case "p":
+            playWithVoices(source: "Keyboard P")
+        case "n":
+            newGame(source: "Keyboard N")
+        case "v":
+            openVoices(source: "Keyboard V")
+        case "m":
+            openMenu(source: "Keyboard M")
+        case "c":
+            openChapters(source: "Keyboard C")
+        case "g":
+            openSettings(source: "Keyboard G")
+        case "h":
+            if started { feedback("Keyboard H received. Encouraging."); game.encourage(); inputStatus = game.status }
+            else { feedback("Keyboard H received. Press P to play first.") }
+        case "x":
+            if started { game.examine(); inputStatus = game.status }
+            else { feedback("Keyboard X received. Press P to play first.") }
+        case "l":
+            if started { game.listen(); inputStatus = game.status }
+            else { feedback("Keyboard L received. Press P to play first.") }
+        case "r":
+            if started { _ = game.scan(); inputStatus = game.status }
+            else { feedback("Keyboard R received. Press P to play first.") }
+        case UIKeyCommand.inputEscape.lowercased():
+            stopSpeech(source: "Keyboard Escape")
+        default:
+            feedback("Keyboard \(raw) received. Arrows or W A S D move, Enter interacts, V voices, M menu, G settings.")
+        }
+    }
+
+    // MARK: - Controller
+
+    private func handleController(_ event: ControllerEvent) {
+        let source = "DualSense \(event.label)"
+        switch event.action {
+        case .connected, .disconnected:
+            feedback(event.label)
+            return
+        default:
+            break
+        }
+        if sheetOpen {
+            switch event.action {
+            case .back, .voices, .menu, .settings, .chapters:
+                closeSheets(source: source)
+            default:
+                feedback("\(source) received. A sheet is open. Circle closes it and returns to the game.")
+            }
+            return
+        }
+        if !booted {
+            switch event.action {
+            case .primary:
+                bootDisc(source: source)
+            case .back:
+                skipBoot(source: source)
+            case .voices:
+                openVoices(source: source)
+            case .menu:
+                skipBoot(source: source)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showingMenu = true }
+            case .settings:
+                skipBoot(source: source)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showingSettings = true }
+            case .chapters:
+                skipBoot(source: source)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showingChapters = true }
+            default:
+                feedback("\(source) received. Cross boots, Triangle chooses voices, Circle skips boot.")
+            }
+            return
+        }
+        if game.battle != nil {
+            switch event.action {
+            case .primary: game.battleMove("Hug")
+            case .square: game.battleMove("Eeffoc Splash")
+            case .voices: game.battleMove("Courage")
+            case .back: game.battleMove("Flee")
+            case .turnLeft, .turnRight: game.battleMove("Steady Breath")
+            default: feedback("\(source) received. Battle: Cross hug, Square eeffoc splash, Triangle courage, L1 or R1 steady breath, Circle flee.")
+            }
+            inputStatus = game.status
+            return
+        }
+        if !started {
+            switch event.action {
+            case .primary: playWithVoices(source: source)
+            case .voices: openVoices(source: source)
+            case .square: newGame(source: source)
+            case .menu: openMenu(source: source)
+            case .settings: openSettings(source: source)
+            case .chapters: openChapters(source: source)
+            case .back: stopSpeech(source: source)
+            default: feedback("\(source) received. Cross plays with voices, Triangle chooses voices, Square new game.")
+            }
+            return
+        }
+        switch event.action {
+        case .north: performMove(.north, source: source)
+        case .south: performMove(.south, source: source)
+        case .east: performMove(.east, source: source)
+        case .west: performMove(.west, source: source)
+        case .turnLeft: performTurn(left: true, source: source)
+        case .turnRight: performTurn(left: false, source: source)
+        case .primary: performInteract(source: source)
+        case .square, .encourage:
+            feedback("\(source) received. Encouraging.")
+            game.encourage()
+            inputStatus = game.status
+        case .voices: openVoices(source: source)
+        case .menu: openMenu(source: source)
+        case .settings: openSettings(source: source)
+        case .chapters: openChapters(source: source)
+        case .examine:
+            game.examine()
+            inputStatus = game.status
+        case .listen:
+            game.listen()
+            inputStatus = game.status
+        case .scan:
+            _ = game.scan()
+            inputStatus = game.status
+        case .complete:
+            game.completeChapter()
+            inputStatus = game.status
+        case .back:
+            stopSpeech(source: source)
+        case .connected, .disconnected:
+            break
+        }
+    }
+
+    // MARK: - Movement / actions / battle
+
+    private var movementPad: some View {
+        VStack(spacing: 10) {
+            Text("Movement")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
+                Button("North") { performMove(.north, source: "Touch") }
+                Button("West") { performMove(.west, source: "Touch") }
+                Button("Interact") { performInteract(source: "Touch") }
+                    .buttonStyle(.borderedProminent)
+                Button("East") { performMove(.east, source: "Touch") }
+                Button("Turn left") { performTurn(left: true, source: "Touch") }
+                Button("South") { performMove(.south, source: "Touch") }
+                Button("Turn right") { performTurn(left: false, source: "Touch") }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        }
     }
 
     private var actionRow: some View {
-        HStack {
-            Button("Talk") { game.interact() }
-            Button("Encourage") { game.encourage() }
-            Button("Chat") { showingChat = true }
-            Button("Examine") { game.examine() }
-            Button("Listen") { game.listen() }
-            Button("Scan") { _ = game.scan() }
-            Button("Complete chapter") { game.completeChapter() }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Actions")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 10) {
+                Button("Talk") { performInteract(source: "Touch") }
+                Button("Encourage") {
+                    feedback("Touch Encourage received.")
+                    game.encourage()
+                    inputStatus = game.status
+                }
+                Button("Chat") {
+                    feedback("Touch Chat received. Opening chat with Parallel Charlie.")
+                    showingChat = true
+                }
+                Button("Examine") { game.examine(); inputStatus = game.status }
+                Button("Listen") { game.listen(); inputStatus = game.status }
+                Button("Scan") { _ = game.scan(); inputStatus = game.status }
+                Button("Complete chapter") { game.completeChapter(); inputStatus = game.status }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
         }
-        .buttonStyle(.bordered)
     }
 
     private func battleView(_ battle: BattleState) -> some View {
@@ -300,18 +760,77 @@ struct ContentView: View {
             Text("Battle: \(battle.enemy), level \(battle.enemyLevel), HP \(battle.enemyHP) of \(battle.enemyMaxHP)")
                 .font(.headline)
             Text(battle.log)
-            HStack {
-                Button("Hug") { game.battleMove("Hug") }
-                Button("Eeffoc Splash") { game.battleMove("Eeffoc Splash") }
-                Button("Steady Breath") { game.battleMove("Steady Breath") }
-                Button("Courage") { game.battleMove("Courage") }
-                Button("Flee") { game.battleMove("Flee") }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 10) {
+                Button("Hug") { game.battleMove("Hug"); inputStatus = game.status }
+                Button("Eeffoc Splash") { game.battleMove("Eeffoc Splash"); inputStatus = game.status }
+                Button("Steady Breath") { game.battleMove("Steady Breath"); inputStatus = game.status }
+                Button("Courage") { game.battleMove("Courage"); inputStatus = game.status }
+                Button("Flee") { game.battleMove("Flee"); inputStatus = game.status }
             }
             .buttonStyle(.bordered)
+            .controlSize(.large)
         }
         .padding()
         .background(Color.secondary.opacity(0.12))
         .cornerRadius(12)
+    }
+}
+
+// MARK: - Hardware keyboard capture
+
+/// Explicit UIKeyCommand capture so plain arrows/WASD/letters work
+/// without depending on SwiftUI focus. Disabled while a sheet (for
+/// example Chat text entry or a voice picker) is open.
+struct KeyboardCaptureView: UIViewRepresentable {
+    var enabled: Bool
+    var onKey: (String) -> Void
+
+    func makeUIView(context: Context) -> KeyCaptureUIView {
+        let view = KeyCaptureUIView()
+        view.onKey = onKey
+        view.isEnabledForKeys = enabled
+        view.isAccessibilityElement = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: KeyCaptureUIView, context: Context) {
+        uiView.onKey = onKey
+        uiView.isEnabledForKeys = enabled
+        DispatchQueue.main.async {
+            if enabled {
+                if uiView.window != nil && !uiView.isFirstResponder {
+                    uiView.becomeFirstResponder()
+                }
+            } else if uiView.isFirstResponder {
+                uiView.resignFirstResponder()
+            }
+        }
+    }
+}
+
+final class KeyCaptureUIView: UIView {
+    var onKey: ((String) -> Void)?
+    var isEnabledForKeys = true
+
+    override var canBecomeFirstResponder: Bool { isEnabledForKeys }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let keys = [
+            UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow,
+            UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow,
+            UIKeyCommand.inputEscape,
+            "w", "a", "s", "d", "q", "e", "f", "t", "p", "n", "v",
+            "m", "c", "g", "h", "x", "l", "r", "b", "\r", " ",
+        ]
+        return keys.map {
+            UIKeyCommand(input: $0, modifierFlags: [], action: #selector(handleKeyCommand(_:)))
+        }
+    }
+
+    @objc private func handleKeyCommand(_ sender: UIKeyCommand) {
+        guard isEnabledForKeys, let input = sender.input else { return }
+        onKey?(input)
     }
 }
 
@@ -364,12 +883,13 @@ struct MenuView: View {
                             Spacer()
                             Button("Save") { game.saveSlot(slot) }
                             Button("Load") {
+                                NativeAudio.shared.disc(.loading)
+                                VoiceStudio.shared.speak("Loading save slot \(slot). Disc seeking.", character: "Parallel Charlie", interrupt: true)
                                 if let save = game.loadSlot(slot) {
-                                    NativeAudio.shared.disc(.loading)
                                     game.apply(save)
                                     game.announce("Loaded slot \(slot). Chapter \(game.chapterNumber), \(game.room.name).")
                                 } else {
-                                    game.announce("Slot \(slot) is empty.", speak: false)
+                                    game.announce("Slot \(slot) is empty. Nothing loaded.")
                                 }
                             }
                         }
@@ -389,79 +909,180 @@ struct MenuView: View {
 struct VoiceStudioView: View {
     @ObservedObject private var studio = VoiceStudio.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var importingCharacter: String?
-    @State private var importStatus = "Import your own created narrator/character WAVs (for example from ToBe). We never clone voices; we only play your files."
+    @State private var status = "Loading voice selections."
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(VoiceStudio.characters, id: \.self) { character in
-                    Section(character) {
-                        Picker("Voice", selection: Binding(
-                            get: { studio.settings[character]?.voiceID ?? "" },
-                            set: { studio.settings[character]?.voiceID = $0; studio.save() }
-                        )) {
-                            Text("Default en-NZ").tag("")
-                            ForEach(studio.availableVoices, id: \.identifier) { voice in
-                                Text("\(voice.name), \(voice.language)").tag(voice.identifier)
+                Section("Choose a character") {
+                    Text(status)
+                        .accessibilityLabel("Voice selections status. \(status)")
+                    Text(studio.cachedVoiceCount.map { "\($0) installed voices available, including ToBe Said and every other system-wide voice. Choose a character first; only that character's picker loads, so this screen stays fast." } ?? "Loading installed voices in the background. Choose a character; the picker will be ready there.")
+                        .font(.footnote)
+                    Button("Refresh installed voices") {
+                        status = "Refreshing installed voices. Please wait."
+                        VoiceStudio.shared.speak(status, character: "Parallel Charlie", interrupt: true)
+                        studio.refreshVoices()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                            status = "Voices refreshed. \(studio.cachedVoiceCount ?? studio.availableVoices.count) installed voices. Choose a character."
+                            VoiceStudio.shared.speak(status, character: "Parallel Charlie", interrupt: true)
+                        }
+                    }
+                }
+                Section("Main cast") {
+                    ForEach(VoiceStudio.mainCharacters, id: \.self) { character in
+                        NavigationLink {
+                            VoiceCharacterView(character: character)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(character)
+                                Text("Voice: \(studio.voiceName(for: character))")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
                             }
                         }
-                        HStack {
-                            Text("Pitch")
-                            Slider(value: Binding(
-                                get: { studio.settings[character]?.pitch ?? 1 },
-                                set: { studio.settings[character]?.pitch = $0; studio.save() }
-                            ), in: 0.5...2.0)
+                        .accessibilityLabel("\(character). Current voice \(studio.voiceName(for: character)). Choose voice, pitch, rate, volume and test.")
+                    }
+                }
+                Section("Encourageable friends") {
+                    ForEach(NPCRoster.names, id: \.self) { character in
+                        NavigationLink {
+                            VoiceCharacterView(character: character)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(character)
+                                Text("Voice: \(studio.voiceName(for: character))")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                        HStack {
-                            Text("Rate")
-                            Slider(value: Binding(
-                                get: { studio.settings[character]?.rate ?? 1 },
-                                set: { studio.settings[character]?.rate = $0; studio.save() }
-                            ), in: 0.6...1.6)
-                        }
-                        HStack {
-                            Text("Volume")
-                            Slider(value: Binding(
-                                get: { studio.settings[character]?.volume ?? 1 },
-                                set: { studio.settings[character]?.volume = $0; studio.save() }
-                            ), in: 0...1)
-                        }
-                        Button("Test \(character)") { studio.test(character) }
-                        Button("Import WAV voice for \(character)") { importingCharacter = character }
-                        Text("Installed voices available: \(studio.availableVoices.count), including ToBe Said cloned voices. Imported WAVs: \(studio.importedVoiceFiles(character).isEmpty ? "none" : studio.importedVoiceFiles(character).joined(separator: ", "))")
-                            .font(.footnote)
+                        .accessibilityLabel("\(character). Current voice \(studio.voiceName(for: character)). Choose voice, pitch, rate, volume and test.")
                     }
                 }
             }
             .navigationTitle("Voice selections")
-            .safeAreaInset(edge: .bottom) {
-                Text(importStatus).font(.footnote).padding()
-            }
-            .fileImporter(
-                isPresented: Binding(
-                    get: { importingCharacter != nil },
-                    set: { if !$0 { importingCharacter = nil } }
-                ),
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: false
-            ) { result in
-                guard let character = importingCharacter else { return }
-                importingCharacter = nil
-                switch result {
-                case .success(let urls):
-                    if let url = urls.first {
-                        importStatus = studio.importVoiceWAV(character: character, from: url)
-                    }
-                case .failure(let error):
-                    importStatus = "Error picking voice file: \(error.localizedDescription)"
-                }
-            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
+            .onAppear {
+                studio.preloadVoices()
+                status = studio.cachedVoiceCount.map { "Voice selections loaded. \($0) installed voices. Choose a character, starting with Narrator, Charlie and Parallel Charlie." } ?? "Voice selections loading installed voices in the background. Choose a character, starting with Narrator, Charlie and Parallel Charlie."
+                VoiceStudio.shared.speak(status, character: "Parallel Charlie", interrupt: true)
+            }
+        }
+    }
+}
+
+struct VoiceCharacterView: View {
+    let character: String
+    @ObservedObject private var studio = VoiceStudio.shared
+    @State private var importing = false
+    @State private var status = ""
+    @State private var importedFiles: [String] = []
+
+    var body: some View {
+        List {
+            Section("Voice for \(character)") {
+                Picker("Voice", selection: Binding(
+                    get: { studio.settings[character]?.voiceID ?? "" },
+                    set: { newValue in
+                        studio.selectVoice(newValue, for: character)
+                        status = "\(character) voice saved: \(studio.voiceName(for: character)). Testing now."
+                    }
+                )) {
+                    Text("Default en-NZ").tag("")
+                    ForEach(studio.availableVoices, id: \.identifier) { voice in
+                        Text("\(voice.name), \(voice.language)").tag(voice.identifier)
+                    }
+                }
+                .accessibilityHint("Every installed system voice, including ToBe Said. Selecting a voice saves it and speaks a test immediately.")
+                Text(status.isEmpty ? "Current voice: \(studio.voiceName(for: character))." : status)
+                    .font(.footnote)
+                    .accessibilityLabel("Voice status. \(status.isEmpty ? "Current voice \(studio.voiceName(for: character))" : status)")
+            }
+            Section("Pitch, rate and volume") {
+                HStack {
+                    Text("Pitch")
+                    Slider(value: Binding(
+                        get: { studio.settings[character]?.pitch ?? 1 },
+                        set: { studio.settings[character]?.pitch = $0; studio.save() }
+                    ), in: 0.5...2.0) { editing in
+                        if !editing {
+                            status = "\(character) pitch saved. Testing."
+                            studio.test(character)
+                        }
+                    }
+                    Text("\(Int((studio.settings[character]?.pitch ?? 1) * 100))%")
+                        .font(.footnote)
+                }
+                HStack {
+                    Text("Rate")
+                    Slider(value: Binding(
+                        get: { studio.settings[character]?.rate ?? 1 },
+                        set: { studio.settings[character]?.rate = $0; studio.save() }
+                    ), in: 0.6...1.6) { editing in
+                        if !editing {
+                            status = "\(character) rate saved. Testing."
+                            studio.test(character)
+                        }
+                    }
+                    Text("\(Int((studio.settings[character]?.rate ?? 1) * 100))%")
+                        .font(.footnote)
+                }
+                HStack {
+                    Text("Volume")
+                    Slider(value: Binding(
+                        get: { studio.settings[character]?.volume ?? 1 },
+                        set: { studio.settings[character]?.volume = $0; studio.save() }
+                    ), in: 0...1) { editing in
+                        if !editing {
+                            status = "\(character) volume saved. Testing."
+                            studio.test(character)
+                        }
+                    }
+                    Text("\(Int((studio.settings[character]?.volume ?? 1) * 100))%")
+                        .font(.footnote)
+                }
+            }
+            Section("Test and import") {
+                Button("Test \(character)") {
+                    status = "Testing \(character) with \(studio.voiceName(for: character))."
+                    studio.test(character)
+                }
+                Button("Import WAV voice for \(character)") {
+                    status = "Opening file picker for \(character) voice WAV."
+                    VoiceStudio.shared.speak(status, character: "Parallel Charlie", interrupt: true)
+                    importing = true
+                }
+                Text("Imported WAVs: \(importedFiles.isEmpty ? "none" : importedFiles.joined(separator: ", ")). Your own created voices only; no cloning.")
+                    .font(.footnote)
+            }
+        }
+        .navigationTitle(character)
+        .onAppear {
+            importedFiles = studio.importedVoiceFiles(character)
+            status = "\(character). Current voice \(studio.voiceName(for: character)). \(studio.cachedVoiceCount ?? studio.availableVoices.count) installed voices in the picker."
+            VoiceStudio.shared.speak(status, character: "Parallel Charlie", interrupt: true)
+        }
+        .fileImporter(
+            isPresented: $importing,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    status = studio.importVoiceWAV(character: character, from: url)
+                    importedFiles = studio.importedVoiceFiles(character)
+                } else {
+                    status = "Error: no voice file was selected."
+                }
+            case .failure(let error):
+                status = "Error picking voice file: \(error.localizedDescription)"
+            }
+            VoiceStudio.shared.speak(status, character: "Parallel Charlie", interrupt: true)
         }
     }
 }
@@ -476,8 +1097,10 @@ struct ChaptersView: View {
             List {
                 ForEach(ChapterCatalogue.all, id: \.number) { entry in
                     Button {
+                        NativeAudio.shared.disc(.loading)
+                        VoiceStudio.shared.speak("Loading chapter \(entry.number), \(entry.title). Disc seeking.", character: "Parallel Charlie", interrupt: true)
                         started = true
-                        game.startChapter(entry.number)
+                        game.startChapter(entry.number, playLoading: false)
                         dismiss()
                     } label: {
                         VStack(alignment: .leading) {
@@ -520,6 +1143,9 @@ struct SettingsView: View {
                 }
                 Section("Speech and descriptions") {
                     Toggle("Auto-speak scenes", isOn: $game.autoSpeak)
+                        .onChange(of: game.autoSpeak) { value in
+                            VoiceStudio.shared.speak("Auto-speak scenes \(value ? "on" : "off").", character: "Parallel Charlie", interrupt: true)
+                        }
                     Picker("Description intensity", selection: $game.descriptionIntensity) {
                         Text("Gentle").tag("Gentle")
                         Text("Vivid").tag("Vivid")
@@ -528,7 +1154,10 @@ struct SettingsView: View {
                 }
                 Section("Manamon sonar") {
                     Toggle("Cardinal wall sonar", isOn: $game.sonarOn)
-                        .onChange(of: game.sonarOn) { _ in game.updateSonar() }
+                        .onChange(of: game.sonarOn) { value in
+                            game.updateSonar()
+                            VoiceStudio.shared.speak("Cardinal wall sonar \(value ? "on" : "off").", character: "Parallel Charlie", interrupt: true)
+                        }
                     HStack {
                         Text("Sonar volume")
                         Slider(value: $sonarVolume, in: 0...1)
@@ -575,7 +1204,11 @@ struct SettingsView: View {
                 }
                 Section("PS1-style disc loading") {
                     Toggle("Disc loading sounds", isOn: $discOn)
-                        .onChange(of: discOn) { value in NativeAudio.shared.discSoundsOn = value }
+                        .onChange(of: discOn) { value in
+                            NativeAudio.shared.discSoundsOn = value
+                            if value { NativeAudio.shared.disc(.loading) }
+                            VoiceStudio.shared.speak("Disc loading sounds \(value ? "on" : "off"). Spoken loading progress stays on.", character: "Parallel Charlie", interrupt: true)
+                        }
                     HStack {
                         Text("Disc volume")
                         Slider(value: $discVolume, in: 0...1)
@@ -600,9 +1233,22 @@ struct SettingsView: View {
                     Text("Music keeps playing underneath whilst the disc loads. Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav, logo_liferocks.wav or logo_museai.wav in Import files to override.")
                         .font(.footnote)
                 }
+                Section("Input — touch, keyboard, DualSense") {
+                    Text(DualSenseHaptics.controllerDescription)
+                    Text("Touch buttons are individual VoiceOver elements. Keyboard: arrows or W A S D move, Q and E turn, Enter interacts, V voices, M menu, C chapters, G settings, Escape stops speech. DualSense: D-pad or left stick moves with repeat, right stick turns, Cross interacts, Circle back, Square encourage, Triangle voices, L1 and R1 turn, L2 listen, R2 scan, Create menu, Options settings, L3 examine, R3 complete chapter.")
+                        .font(.footnote)
+                    Button("Test input feedback") {
+                        NativeAudio.shared.earcon("object")
+                        Haptics.play("select")
+                        VoiceStudio.shared.speak("Input feedback working. Touch, keyboard and DualSense ready. \(DualSenseHaptics.controllerDescription)", character: "Parallel Charlie", interrupt: true)
+                    }
+                }
                 Section("Haptics") {
                     Text(DualSenseHaptics.controllerDescription)
-                    Button("Test DualSense hug") { Haptics.play("hug") }
+                    Button("Test DualSense hug") {
+                        Haptics.play("hug")
+                        VoiceStudio.shared.speak("DualSense hug test.", character: "Parallel Charlie", interrupt: true)
+                    }
                     Button("Test car speedbumps") {
                         for i in 0..<7 {
                             DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.45) {
@@ -664,6 +1310,9 @@ struct ImportView: View {
                 }
             }
             .navigationTitle("Import files")
+            .onAppear {
+                VoiceStudio.shared.speak("Import files loaded. \(imports.imported.count) imported files found. Choose an import slot.", character: "Parallel Charlie", interrupt: true)
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
