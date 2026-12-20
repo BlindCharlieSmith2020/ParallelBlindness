@@ -22,6 +22,12 @@ final class NativeAudio {
     private var sonarGains: [String: AVAudioMixerNode] = [:]
     private var effectPlayers: [AVAudioPlayerNode] = []
     private var musicPlayer: AVAudioPlayer?
+    /// Previous theme fading out during a crossfade, so music is
+    /// continuous through disc loading, doors and cutscenes.
+    private var fadingMusicPlayer: AVAudioPlayer?
+    /// True only after an explicit stopMusic(); disc loading must
+    /// never stop or duck the music, so it resumes anything else.
+    private var musicStoppedExplicitly = false
     private var soundPlayers: [AVAudioPlayer] = []
     var soundVolume: Float = 0.8
 
@@ -36,7 +42,7 @@ final class NativeAudio {
         if soundPlayers.count > 12 { soundPlayers.removeFirst() }
     }
     private var currentMusic = ""
-    var musicVolume: Float = 0.35 { didSet { musicPlayer?.volume = musicVolume } }
+    var musicVolume: Float = 0.35 { didSet { musicPlayer?.volume = musicMuted ? 0 : musicVolume } }
     var musicMuted = false { didSet { musicPlayer?.volume = musicMuted ? 0 : musicVolume } }
     var sonarVolume: Float = 0.8
     /// PS1-style disc loading sounds: entirely original synthesis
@@ -399,6 +405,11 @@ final class NativeAudio {
     /// console jingle). Loading/door/cutscene are shorter seeks with
     /// read chatter; menu return is a quick seek home.
     func disc(_ moment: DiscMoment) {
+        // Charlie's rule: music keeps playing whilst it's loading.
+        // Disc sounds layer over the music at full music volume —
+        // no ducking, no stopping — at boot, loading, major doors,
+        // cutscenes and menu return alike.
+        keepMusicPlaying()
         guard discSoundsOn, discVolume > 0 else { return }
         activateSession()
         if let url = importedDiscURL(moment.importName),
@@ -515,29 +526,68 @@ final class NativeAudio {
         }
     }
 
-    /// CC0 music themes bundled as MP3 resources. No ducking: Charlie
-    /// adjusts volume/mute in settings.
+    /// CC0 music themes bundled as MP3 resources. No ducking and no
+    /// stopping for disc loading, doors or cutscenes: Charlie adjusts
+    /// volume/mute in settings, and theme changes crossfade so the
+    /// music never gaps whilst the disc is seeking.
     func playMusic(theme: String) {
         activateSession()
-        if theme == currentMusic && musicPlayer?.isPlaying == true { return }
-        guard let data = MusicData.data(theme) else { return }
-        do {
-            musicPlayer = try AVAudioPlayer(data: data)
-            musicPlayer?.numberOfLoops = -1
-            musicPlayer?.volume = musicMuted ? 0 : musicVolume
-            musicPlayer?.play()
-            currentMusic = theme
-        } catch {
-            currentMusic = ""
+        musicStoppedExplicitly = false
+        if theme == currentMusic, let player = musicPlayer {
+            // Same theme: never restart it for a loading screen.
+            player.volume = musicMuted ? 0 : musicVolume
+            if !player.isPlaying { player.play() }
+            return
         }
+        guard let data = MusicData.data(theme),
+              let next = try? AVAudioPlayer(data: data) else { return }
+        next.numberOfLoops = -1
+        let target: Float = musicMuted ? 0 : musicVolume
+        if let old = musicPlayer, old.isPlaying {
+            // Crossfade old -> new over the disc seek: continuous music.
+            fadingMusicPlayer?.stop()
+            fadingMusicPlayer = old
+            old.setVolume(0, fadeDuration: 1.2)
+            next.volume = 0
+            next.play()
+            next.setVolume(target, fadeDuration: 1.2)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                self?.fadingMusicPlayer?.stop()
+                self?.fadingMusicPlayer = nil
+            }
+        } else {
+            next.volume = target
+            next.play()
+        }
+        musicPlayer = next
+        currentMusic = theme
+    }
+
+    /// Guarantee music underneath every disc moment. Starts the home
+    /// theme if nothing has started yet (boot/menu), resumes if an
+    /// interruption paused it, and restores full set volume — disc
+    /// loading never ducks or stops it. Only an explicit stopMusic()
+    /// or Charlie's own mute/volume settings silence it.
+    func keepMusicPlaying() {
+        guard !musicStoppedExplicitly else { return }
+        activateSession()
+        if musicPlayer == nil {
+            playMusic(theme: currentMusic.isEmpty ? "home" : currentMusic)
+            return
+        }
+        musicPlayer?.volume = musicMuted ? 0 : musicVolume
+        if musicPlayer?.isPlaying != true { musicPlayer?.play() }
     }
 
     func stopMusic() {
+        musicStoppedExplicitly = true
         musicPlayer?.stop()
+        fadingMusicPlayer?.stop()
+        fadingMusicPlayer = nil
         currentMusic = ""
     }
 
     var musicStatus: String {
-        currentMusic.isEmpty ? "Music stopped." : "Music playing: \(currentMusic), volume \(Int(musicVolume * 100)) percent\(musicMuted ? ", muted" : "")."
+        currentMusic.isEmpty ? "Music stopped." : "Music playing: \(currentMusic), volume \(Int(musicVolume * 100)) percent\(musicMuted ? ", muted" : ""). Keeps playing through disc loading, doors and cutscenes, no ducking."
     }
 }

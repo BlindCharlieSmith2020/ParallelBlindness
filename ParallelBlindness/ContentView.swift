@@ -81,7 +81,7 @@ struct ContentView: View {
                     Text(DualSenseHaptics.controllerDescription)
                         .font(.footnote)
                     Text(NativeAudio.shared.musicStatus)
-                    Text("CC0 music and sounds, licence log in app files. No ducking by default; adjust volumes here.")
+                    Text("CC0 music and sounds, licence log in app files. Music keeps playing through disc loading, doors and cutscenes — no ducking, no stopping; adjust volumes here.")
                         .font(.footnote)
                         .font(.footnote)
                 }
@@ -172,7 +172,10 @@ struct ContentView: View {
             Button("Insert disc and boot") { bootDisc() }
                 .buttonStyle(.borderedProminent)
                 .accessibilityHint("Plays the original disc boot: tray closing, disc spinning up, laser seeking, and the Parallel Blindness chime. Then the main menu appears.")
-            Button("Skip boot") { booted = true }
+            Button("Skip boot") {
+                NativeAudio.shared.playMusic(theme: "home")
+                booted = true
+            }
                 .buttonStyle(.bordered)
             Spacer()
         }
@@ -183,6 +186,9 @@ struct ContentView: View {
 
     private func bootDisc() {
         NativeAudio.shared.start()
+        // Music first, then the disc loads over it — Charlie wants
+        // music playing whilst it's loading, no ducking, no stopping.
+        NativeAudio.shared.playMusic(theme: "home")
         NativeAudio.shared.disc(.bootLogo)
         bootStage = "Tray closing. Disc spinning up."
         VoiceStudio.shared.speak("Parallel Blindness. Disc loading.", character: "Parallel Charlie")
@@ -508,7 +514,7 @@ struct SettingsView: View {
                             NativeAudio.shared.musicMuted = value
                         }
                     Text(NativeAudio.shared.musicStatus)
-                    Text("CC0 music and sounds, licence log in app files. No ducking by default; adjust volumes here.")
+                    Text("CC0 music and sounds, licence log in app files. Music keeps playing through disc loading, doors and cutscenes — no ducking, no stopping; adjust volumes here.")
                         .font(.footnote)
                 }
                 Section("PS1-style disc loading") {
@@ -527,7 +533,7 @@ struct SettingsView: View {
                     Button("Test major door seek") { NativeAudio.shared.disc(.majorDoor) }
                     Button("Test cutscene transition") { NativeAudio.shared.disc(.cutscene) }
                     Button("Test menu return") { NativeAudio.shared.disc(.menuReturn) }
-                    Text("Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav or disc_bootlogo.wav in Import files to override.")
+                    Text("Music keeps playing underneath whilst the disc loads. Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav or disc_bootlogo.wav in Import files to override.")
                         .font(.footnote)
                 }
                 Section("Haptics") {
