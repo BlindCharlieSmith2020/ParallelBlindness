@@ -41,7 +41,8 @@ struct ContentView: View {
                         Button("Play with voices") {
                             started = true
                             NativeAudio.shared.start()
-                            game.continueGame()
+                            NativeAudio.shared.disc(.boot)
+                            game.continueGame(playLoading: false)
                         }
                         .buttonStyle(.borderedProminent)
                         .accessibilityHint("Starts the native game with character voices, music, sonar and footsteps.")
@@ -49,7 +50,8 @@ struct ContentView: View {
                             .buttonStyle(.bordered)
                         Button("New game chapter one") {
                             started = true
-                            game.startChapter(1)
+                            NativeAudio.shared.disc(.boot)
+                            game.startChapter(1, playLoading: false)
                         }
                         .buttonStyle(.bordered)
                     }
@@ -92,7 +94,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingMenu) { MenuView(game: game) }
+            .sheet(isPresented: $showingMenu, onDismiss: { if started { NativeAudio.shared.disc(.menuReturn) } }) { MenuView(game: game) }
             .sheet(isPresented: $showingChat) {
                 NavigationStack {
                     VStack(alignment: .leading, spacing: 12) {
@@ -118,12 +120,12 @@ struct ContentView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingVoices) { VoiceStudioView() }
+            .sheet(isPresented: $showingVoices, onDismiss: { if started { NativeAudio.shared.disc(.menuReturn) } }) { VoiceStudioView() }
             .sheet(isPresented: $showingChapters) { ChaptersView(game: game, started: $started) }
-            .sheet(isPresented: $showingSettings) {
+            .sheet(isPresented: $showingSettings, onDismiss: { if started { NativeAudio.shared.disc(.menuReturn) } }) {
                 SettingsView(game: game, showingHTML: $showingHTML)
             }
-            .sheet(isPresented: $showingImports) { ImportView(imports: imports) }
+            .sheet(isPresented: $showingImports, onDismiss: { if started { NativeAudio.shared.disc(.menuReturn) } }) { ImportView(imports: imports) }
             .sheet(isPresented: $showingHTML) {
                 NavigationStack {
                     GameWebView(status: $htmlStatus)
@@ -248,6 +250,7 @@ struct MenuView: View {
                             Button("Save") { game.saveSlot(slot) }
                             Button("Load") {
                                 if let save = game.loadSlot(slot) {
+                                    NativeAudio.shared.disc(.loading)
                                     game.apply(save)
                                     game.announce("Loaded slot \(slot). Chapter \(game.chapterNumber), \(game.room.name).")
                                 } else {
@@ -388,6 +391,8 @@ struct SettingsView: View {
     @State private var musicMuted = NativeAudio.shared.musicMuted
     @State private var sonarVolume = Double(NativeAudio.shared.sonarVolume)
     @State private var footstepVolume = Double(NativeAudio.shared.footstepVolume)
+    @State private var discOn = NativeAudio.shared.discSoundsOn
+    @State private var discVolume = Double(NativeAudio.shared.discVolume)
 
     var body: some View {
         NavigationStack {
@@ -451,6 +456,24 @@ struct SettingsView: View {
                         }
                     Text(NativeAudio.shared.musicStatus)
                     Text("CC0 music and sounds, licence log in app files. No ducking by default; adjust volumes here.")
+                        .font(.footnote)
+                }
+                Section("PS1-style disc loading") {
+                    Toggle("Disc loading sounds", isOn: $discOn)
+                        .onChange(of: discOn) { value in NativeAudio.shared.discSoundsOn = value }
+                    HStack {
+                        Text("Disc volume")
+                        Slider(value: $discVolume, in: 0...1)
+                            .onChange(of: discVolume) { value in
+                                NativeAudio.shared.discVolume = Float(value)
+                            }
+                    }
+                    Button("Test disc boot") { NativeAudio.shared.disc(.boot) }
+                    Button("Test disc loading") { NativeAudio.shared.disc(.loading) }
+                    Button("Test major door seek") { NativeAudio.shared.disc(.majorDoor) }
+                    Button("Test cutscene transition") { NativeAudio.shared.disc(.cutscene) }
+                    Button("Test menu return") { NativeAudio.shared.disc(.menuReturn) }
+                    Text("Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav or disc_menu.wav in Import files to override.")
                         .font(.footnote)
                 }
                 Section("Haptics") {

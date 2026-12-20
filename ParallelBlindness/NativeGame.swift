@@ -167,7 +167,7 @@ final class NativeGame: ObservableObject {
         }
     }
 
-    func startChapter(_ n: Int) {
+    func startChapter(_ n: Int, playLoading: Bool = true) {
         guard n <= unlocked else {
             announce("Chapter \(n) is locked. Finish chapter \(unlocked) first.", character: "Parallel Charlie")
             audio.earcon("error")
@@ -178,6 +178,7 @@ final class NativeGame: ObservableObject {
         x = 4; y = 3; facing = .east; questStep = 0
         battle = nil
         audio.start()
+        if playLoading { audio.disc(.loading) }
         audio.playMusic(theme: musicTheme)
         startBeacons()
         updateSonar()
@@ -186,12 +187,13 @@ final class NativeGame: ObservableObject {
         Haptics.play("success")
     }
 
-    func continueGame() {
+    func continueGame(playLoading: Bool = true) {
         if let save = loadSlot(1) {
             apply(save)
+            if playLoading { audio.disc(.loading) }
             announce("Continued. Chapter \(chapterNumber): \(chapter.title). \(room.name). Quest: \(questText).")
         } else {
-            startChapter(1)
+            startChapter(1, playLoading: playLoading)
         }
         audio.playMusic(theme: musicTheme)
         startBeacons()
@@ -275,6 +277,12 @@ final class NativeGame: ObservableObject {
     }
 
     private func enterDoor(_ door: Door) {
+        // Major doors get a PS1-style disc seek, like loading the next area.
+        let majorWords = ["portal", "kingdom hall", "supermarket", "woolworths", "noel leeming",
+                          "hospital", "school", "gate", "garage", "station", "ferry", "airport",
+                          "library", "museum", "theatre", "stadium"]
+        let doorText = (door.label + " " + room.name).lowercased()
+        if majorWords.contains(where: { doorText.contains($0) }) { audio.disc(.majorDoor) }
         audio.earcon(room.name.lowercased().contains("portal") || door.label.lowercased().contains("portal") ? "portal" : "door")
         Haptics.play("door")
         let from = room.name
@@ -306,6 +314,7 @@ final class NativeGame: ObservableObject {
         unlocked = max(unlocked, min(200, chapterNumber + 1))
         questStep = chapter.quest.count
         inventory["portalkey", default: 0] += 1
+        audio.disc(.cutscene)
         audio.earcon("success")
         Haptics.play("success")
         announce("Chapter \(chapterNumber) complete. Keepsake earned: \(chapter.keepsake). Chapter \(min(200, chapterNumber + 1)) unlocked.", character: "Parallel Charlie")
@@ -588,6 +597,7 @@ final class NativeGame: ObservableObject {
         battle = BattleState(enemy: enemy, enemyLevel: level,
                              enemyHP: 20 + level * 4, enemyMaxHP: 20 + level * 4,
                              log: "A wild \(enemy) appeared, level \(level). Charlie and Parallel Charlie stand together.")
+        audio.disc(.cutscene)
         audio.earcon("battle")
         Haptics.play("battle")
         announce(battle!.log, character: "Parallel Charlie")

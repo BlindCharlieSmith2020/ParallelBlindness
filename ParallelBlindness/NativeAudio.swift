@@ -39,6 +39,21 @@ final class NativeAudio {
     var musicVolume: Float = 0.35 { didSet { musicPlayer?.volume = musicVolume } }
     var musicMuted = false { didSet { musicPlayer?.volume = musicMuted ? 0 : musicVolume } }
     var sonarVolume: Float = 0.8
+    /// PS1-style disc loading sounds: entirely original synthesis
+    /// (tray, spin-up, laser seeks, read chatter). No Sony/PlayStation
+    /// sounds, jingles or samples are used or bundled. Charlie can
+    /// override any stage with his own files in Documents/disc/
+    /// (disc_boot.wav, disc_loading.wav, disc_door.wav,
+    /// disc_cutscene.wav, disc_menu.wav; wav/mp3/m4a/aiff).
+    var discSoundsOn: Bool {
+        get { UserDefaults.standard.object(forKey: "discSoundsOn") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "discSoundsOn") }
+    }
+    var discVolume: Float {
+        get { Float(UserDefaults.standard.object(forKey: "discVolume") as? Double ?? 0.8) }
+        set { UserDefaults.standard.set(Double(newValue), forKey: "discVolume") }
+    }
+    private var discPlayers: [AVAudioPlayer] = []
     var footstepVolume: Float = 0.9
     private var stepParity = false
 
@@ -287,6 +302,14 @@ final class NativeAudio {
     func playTone(freq: Double, seconds: Double = 0.18, gain: Float = 0.25, pan: Float = 0, delay: Double = 0) {
         start()
         guard let buf = toneBuffer(freq: freq, seconds: seconds, wobble: 0, noiseMix: 0.05) else { return }
+        playBuffer(buf, gain: gain, pan: pan, delay: delay)
+    }
+
+    /// Schedule a buffer through the engine when its format matches
+    /// exactly, otherwise via AVAudioPlayer WAV fallback. Never
+    /// schedules a mismatched format (uncatchable AVFAudio assertion).
+    private func playBuffer(_ buf: AVAudioPCMBuffer, gain: Float, pan: Float, delay: Double) {
+        start()
         guard started, let engine, let engineFormat, formatMatchesEngine(buf) else {
             activateSession()
             guard let data = wavData(from: buf), let fallback = try? AVAudioPlayer(data: data) else { return }
@@ -313,6 +336,106 @@ final class NativeAudio {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { player.play() }
         } else {
             player.play()
+        }
+    }
+
+    // MARK: - PS1-style disc loading (original synthesis, no Sony sounds)
+
+    enum DiscMoment { case boot, loading, majorDoor, cutscene, menuReturn
+        var importName: String {
+            switch self {
+            case .boot: return "disc_boot"
+            case .loading: return "disc_loading"
+            case .majorDoor: return "disc_door"
+            case .cutscene: return "disc_cutscene"
+            case .menuReturn: return "disc_menu"
+            }
+        }
+    }
+
+    private func importedDiscURL(_ name: String) -> URL? {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        for ext in ["wav", "mp3", "m4a", "aiff"] {
+            let url = docs.appendingPathComponent("disc").appendingPathComponent(name + "." + ext)
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    /// Filtered-noise burst: tray slides, spin whir, laser seeks.
+    /// `sweep` slides a crude one-pole lowpass cutoff over the burst.
+    private func discNoise(seconds: Double, gain: Float, delay: Double,
+                           sweepFrom: Double, sweepTo: Double, tremolo: Double = 0) {
+        var seed: UInt32 = UInt32(seconds * 100000) &+ 987654321
+        var lp = 0.0
+        guard let buf = makeBuffer(seconds: seconds, fill: { _, t in
+            seed = seed &* 1664525 &+ 1013904223
+            let white = Double(seed % 2000) / 1000.0 - 1.0
+            let frac = seconds > 0 ? t / seconds : 1
+            let cutoff = sweepFrom + (sweepTo - sweepFrom) * frac
+            let alpha = min(1.0, cutoff / 22050.0)
+            lp += alpha * (white - lp)
+            let env = min(1.0, t / 0.03) * min(1.0, max(0.0, (seconds - t) / 0.05))
+            let trem = tremolo > 0 ? 0.75 + 0.25 * sin(2 * Double.pi * tremolo * t) : 1.0
+            return Float(lp * 2.2 * env * trem)
+        }) else { return }
+        playBuffer(buf, gain: gain * discVolume, pan: 0, delay: delay)
+    }
+
+    /// Laser seek: a few short ticks stepping across the disc.
+    private func discSeeks(count: Int, startDelay: Double, spacing: Double, gain: Float) {
+        for i in 0..<count {
+            let pan = count > 1 ? Float(i) / Float(count - 1) * 1.2 - 0.6 : 0
+            playTone(freq: 2100 + Double(i % 3) * 350, seconds: 0.03,
+                     gain: gain * discVolume, pan: pan, delay: startDelay + Double(i) * spacing)
+            discNoise(seconds: 0.035, gain: gain * 0.7, delay: startDelay + Double(i) * spacing,
+                      sweepFrom: 6000, sweepTo: 3000)
+        }
+    }
+
+    /// Original PS1-style disc moment. Boot: tray closes, disc spins
+    /// up, laser seeks, then a soft original two-note settle (not any
+    /// console jingle). Loading/door/cutscene are shorter seeks with
+    /// read chatter; menu return is a quick seek home.
+    func disc(_ moment: DiscMoment) {
+        guard discSoundsOn, discVolume > 0 else { return }
+        activateSession()
+        if let url = importedDiscURL(moment.importName),
+           let player = try? AVAudioPlayer(contentsOf: url) {
+            player.volume = discVolume
+            player.play()
+            discPlayers.append(player)
+            if discPlayers.count > 6 { discPlayers.removeFirst().stop() }
+            return
+        }
+        switch moment {
+        case .boot:
+            discNoise(seconds: 0.55, gain: 0.20, delay: 0, sweepFrom: 900, sweepTo: 2600) // tray slide
+            playTone(freq: 140, seconds: 0.12, gain: 0.30 * discVolume, delay: 0.55)      // tray latch clunk
+            discNoise(seconds: 1.5, gain: 0.16, delay: 0.65, sweepFrom: 500, sweepTo: 5200, tremolo: 9) // spin-up whir
+            discSeeks(count: 5, startDelay: 1.15, spacing: 0.16, gain: 0.16)
+            discNoise(seconds: 0.5, gain: 0.10, delay: 2.0, sweepFrom: 4200, sweepTo: 1800, tremolo: 22) // read chatter
+            playTone(freq: 392, seconds: 0.5, gain: 0.16 * discVolume, delay: 2.55)       // original settle notes
+            playTone(freq: 587, seconds: 0.8, gain: 0.14 * discVolume, delay: 2.85)
+        case .loading:
+            discNoise(seconds: 0.8, gain: 0.13, delay: 0, sweepFrom: 1400, sweepTo: 4600, tremolo: 11)
+            discSeeks(count: 6, startDelay: 0.25, spacing: 0.14, gain: 0.15)
+            discNoise(seconds: 0.45, gain: 0.09, delay: 1.05, sweepFrom: 3800, sweepTo: 1600, tremolo: 24)
+            playTone(freq: 523, seconds: 0.35, gain: 0.13 * discVolume, delay: 1.55)
+        case .majorDoor:
+            discSeeks(count: 4, startDelay: 0, spacing: 0.15, gain: 0.15)
+            discNoise(seconds: 0.7, gain: 0.11, delay: 0.15, sweepFrom: 1800, sweepTo: 4200, tremolo: 13)
+            discNoise(seconds: 0.35, gain: 0.08, delay: 0.85, sweepFrom: 3400, sweepTo: 1500, tremolo: 24)
+        case .cutscene:
+            discNoise(seconds: 0.6, gain: 0.12, delay: 0, sweepFrom: 3200, sweepTo: 900, tremolo: 8) // spin settles
+            discSeeks(count: 3, startDelay: 0.45, spacing: 0.18, gain: 0.14)
+            discNoise(seconds: 0.55, gain: 0.10, delay: 0.95, sweepFrom: 1200, sweepTo: 4000, tremolo: 16)
+            playTone(freq: 440, seconds: 0.45, gain: 0.13 * discVolume, delay: 1.55)
+            playTone(freq: 659, seconds: 0.6, gain: 0.11 * discVolume, delay: 1.8)
+        case .menuReturn:
+            discSeeks(count: 3, startDelay: 0, spacing: 0.12, gain: 0.13)
+            discNoise(seconds: 0.4, gain: 0.09, delay: 0.1, sweepFrom: 2600, sweepTo: 1400, tremolo: 18)
+            playTone(freq: 494, seconds: 0.3, gain: 0.12 * discVolume, delay: 0.55)
         }
     }
 
