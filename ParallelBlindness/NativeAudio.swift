@@ -464,6 +464,53 @@ final class NativeAudio {
         }
     }
 
+    // MARK: - Boot logos (original, spoken in ContentView)
+
+    enum LogoMoment { case lifeRocks, museAI
+        var importName: String {
+            switch self {
+            case .lifeRocks: return "logo_liferocks"
+            case .museAI: return "logo_museai"
+            }
+        }
+    }
+
+    /// Original audio logos opening the boot: LifeRocks Ltd gets a
+    /// warm rising major chime over a soft swell; MuseAI gets a
+    /// bright sparkle arpeggio. Music keeps playing underneath —
+    /// no ducking, no stopping. Charlie can override either with
+    /// Documents/disc/logo_liferocks.wav or logo_museai.wav
+    /// (wav/mp3/m4a/aiff).
+    func logo(_ moment: LogoMoment) {
+        keepMusicPlaying()
+        activateSession()
+        if let url = importedDiscURL(moment.importName),
+           let player = try? AVAudioPlayer(contentsOf: url) {
+            player.volume = discVolume
+            player.play()
+            discPlayers.append(player)
+            if discPlayers.count > 6 { discPlayers.removeFirst().stop() }
+            return
+        }
+        guard discSoundsOn, discVolume > 0 else { return }
+        switch moment {
+        case .lifeRocks:
+            discNoise(seconds: 1.4, gain: 0.06, delay: 0, sweepFrom: 600, sweepTo: 2400, tremolo: 3)
+            for (i, freq) in [261.63, 329.63, 392.0, 523.25].enumerated() {
+                playTone(freq: freq, seconds: 1.2, gain: 0.16 * discVolume, delay: Double(i) * 0.24)
+                playTone(freq: freq / 2, seconds: 1.2, gain: 0.07 * discVolume, delay: Double(i) * 0.24)
+            }
+        case .museAI:
+            for (i, freq) in [659.25, 830.61, 987.77, 1318.51].enumerated() {
+                playTone(freq: freq, seconds: 0.8, gain: 0.12 * discVolume,
+                         pan: Float(i) * 0.3 - 0.45, delay: Double(i) * 0.16)
+                playTone(freq: freq * 2, seconds: 0.45, gain: 0.04 * discVolume,
+                         pan: Float(i) * 0.3 - 0.45, delay: Double(i) * 0.16)
+            }
+            playTone(freq: 440, seconds: 1.0, gain: 0.08 * discVolume, delay: 0.64)
+        }
+    }
+
     func footstep(surface: String) {
         stepParity.toggle()
         let pan: Float = stepParity ? 0.25 : -0.25

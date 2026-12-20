@@ -18,6 +18,9 @@ struct ContentView: View {
     @State private var started = false
     @State private var booted = false
     @State private var bootStage = "Disc tray open. Parallel Blindness disc ready."
+    /// 0 disc ready, 1 LifeRocks Ltd logo, 2 MuseAI cooperation
+    /// logo, 3 Parallel Blindness portal-rings disc boot.
+    @State private var bootLogoStage = 0
 
     var body: some View {
         if !booted {
@@ -153,6 +156,40 @@ struct ContentView: View {
     private var bootView: some View {
         VStack(spacing: 22) {
             Spacer()
+            if bootLogoStage == 1 {
+                // LifeRocks Ltd visual logo: rising sun over a heart.
+                ZStack {
+                    Circle().fill(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 150, height: 150)
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: 72)).foregroundColor(.red)
+                        .offset(y: 14)
+                }
+                .accessibilityHidden(true)
+                Text("LifeRocks Ltd")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text("Life rocks.")
+                    .font(.headline)
+            } else if bootLogoStage == 2 {
+                // MuseAI cooperation visual logo: sparkle constellation.
+                ZStack {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 110)).foregroundColor(.purple)
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 34)).foregroundColor(.orange)
+                        .offset(x: 74, y: -52)
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 24)).foregroundColor(.blue)
+                        .offset(x: -78, y: 44)
+                }
+                .accessibilityHidden(true)
+                Text("in cooperation with")
+                    .font(.headline)
+                Text("MuseAI")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+            } else {
             ZStack {
                 Circle().stroke(LinearGradient(colors: [.purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 10)
                     .frame(width: 170, height: 170).offset(x: -34)
@@ -167,11 +204,12 @@ struct ContentView: View {
                 .accessibilityAddTraits(.isHeader)
             Text("Twice the awesomeness, on one disc.")
                 .font(.headline)
+            }
             Text(bootStage)
                 .accessibilityLabel("Boot status. \(bootStage)")
             Button("Insert disc and boot") { bootDisc() }
                 .buttonStyle(.borderedProminent)
-                .accessibilityHint("Plays the original disc boot: tray closing, disc spinning up, laser seeking, and the Parallel Blindness chime. Then the main menu appears.")
+                .accessibilityHint("Plays the boot logos: LifeRocks Ltd, in cooperation with MuseAI, then the original disc boot with tray, spin-up, laser seeking and the Parallel Blindness chime, music playing underneath. Then the main menu appears.")
             Button("Skip boot") {
                 NativeAudio.shared.playMusic(theme: "home")
                 booted = true
@@ -181,7 +219,9 @@ struct ContentView: View {
         }
         .padding()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Parallel Blindness boot screen. Logo: two overlapping portal rings, one purple and blue, one orange and pink, with two Charlies side by side in the middle.")
+        .accessibilityLabel(bootLogoStage == 1 ? "LifeRocks Ltd logo. A red heart over a rising yellow-orange sun. Life rocks."
+                : bootLogoStage == 2 ? "In cooperation with MuseAI logo. Purple sparkles with orange and blue stars."
+                : "Parallel Blindness boot screen. Logo: two overlapping portal rings, one purple and blue, one orange and pink, with two Charlies side by side in the middle.")
     }
 
     private func bootDisc() {
@@ -189,12 +229,28 @@ struct ContentView: View {
         // Music first, then the disc loads over it — Charlie wants
         // music playing whilst it's loading, no ducking, no stopping.
         NativeAudio.shared.playMusic(theme: "home")
-        NativeAudio.shared.disc(.bootLogo)
-        bootStage = "Tray closing. Disc spinning up."
-        VoiceStudio.shared.speak("Parallel Blindness. Disc loading.", character: "Parallel Charlie")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { bootStage = "Laser seeking. Reading the disc." }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { bootStage = "Parallel Blindness." }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.4) {
+        // Opening logos over the music, each visual, audio and spoken:
+        // LifeRocks Ltd, then in cooperation with MuseAI, then the
+        // Parallel Blindness disc boot itself.
+        bootLogoStage = 1
+        bootStage = "LifeRocks Ltd."
+        NativeAudio.shared.logo(.lifeRocks)
+        VoiceStudio.shared.speak("LifeRocks Ltd. Life rocks.", character: "Parallel Charlie")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.1) {
+            bootLogoStage = 2
+            bootStage = "In cooperation with MuseAI."
+            NativeAudio.shared.logo(.museAI)
+            VoiceStudio.shared.speak("In cooperation with MuseAI.", character: "Parallel Charlie")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+            bootLogoStage = 3
+            NativeAudio.shared.disc(.bootLogo)
+            bootStage = "Tray closing. Disc spinning up."
+            VoiceStudio.shared.speak("Parallel Blindness. Disc loading.", character: "Parallel Charlie")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.4) { bootStage = "Laser seeking. Reading the disc." }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7.0) { bootStage = "Parallel Blindness." }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.4) {
             booted = true
             VoiceStudio.shared.speak("Parallel Blindness. Main menu. Play with voices, voice selections, or new game chapter one.", character: "Parallel Charlie")
         }
@@ -527,13 +583,21 @@ struct SettingsView: View {
                                 NativeAudio.shared.discVolume = Float(value)
                             }
                     }
+                    Button("Test LifeRocks Ltd logo") {
+                        NativeAudio.shared.logo(.lifeRocks)
+                        VoiceStudio.shared.speak("LifeRocks Ltd. Life rocks.", character: "Parallel Charlie")
+                    }
+                    Button("Test MuseAI cooperation logo") {
+                        NativeAudio.shared.logo(.museAI)
+                        VoiceStudio.shared.speak("In cooperation with MuseAI.", character: "Parallel Charlie")
+                    }
                     Button("Test boot logo chime") { NativeAudio.shared.disc(.bootLogo) }
                     Button("Test disc boot") { NativeAudio.shared.disc(.boot) }
                     Button("Test disc loading") { NativeAudio.shared.disc(.loading) }
                     Button("Test major door seek") { NativeAudio.shared.disc(.majorDoor) }
                     Button("Test cutscene transition") { NativeAudio.shared.disc(.cutscene) }
                     Button("Test menu return") { NativeAudio.shared.disc(.menuReturn) }
-                    Text("Music keeps playing underneath whilst the disc loads. Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav or disc_bootlogo.wav in Import files to override.")
+                    Text("Music keeps playing underneath whilst the disc loads. Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav, logo_liferocks.wav or logo_museai.wav in Import files to override.")
                         .font(.footnote)
                 }
                 Section("Haptics") {

@@ -33,7 +33,7 @@ enum ImportSlots {
                    detail: "wall_north.wav, wall_east.wav, wall_south.wav, wall_west.wav, land.wav, water.wav override generated sonar.",
                    folder: "sonar", acceptedExtensions: ["wav"]),
         ImportSlot(id: "disc", title: "PS1-style disc sounds",
-                   detail: "Your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav override the generated disc sounds.",
+                   detail: "Your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav, logo_liferocks.wav, logo_museai.wav override the generated disc and boot-logo sounds.",
                    folder: "disc", acceptedExtensions: ["wav", "mp3", "m4a", "aiff"]),
         ImportSlot(id: "sounds", title: "Sounds pack",
                    detail: "A zip or audio files to replace game sounds.",
