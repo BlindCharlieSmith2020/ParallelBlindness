@@ -112,6 +112,7 @@ final class ImportManager: ObservableObject {
                 let size = Self.fileSize(atPath: destination.path)
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    NativeAudio.shared.stopDiscLoading()
                     self.announceStatus("Imported \(url.lastPathComponent) into \(slot.title), \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)).")
                     Haptics.play("success")
                     self.refresh()
@@ -119,6 +120,7 @@ final class ImportManager: ObservableObject {
             } catch {
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    NativeAudio.shared.stopDiscLoading()
                     self.announceStatus("Error importing \(url.lastPathComponent): \(error.localizedDescription)")
                     Haptics.play("error")
                 }

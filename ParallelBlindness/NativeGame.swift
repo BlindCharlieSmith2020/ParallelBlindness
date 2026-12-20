@@ -188,47 +188,66 @@ final class NativeGame: ObservableObject {
         }
     }
 
-    func startChapter(_ n: Int, playLoading: Bool = true) {
-        // Immediate disc sound + spoken progress before any building.
-        if playLoading { audio.disc(.loading) }
-        VoiceStudio.shared.speak("Loading chapter \(n). Disc seeking. Preparing rooms, voices and sonar.",
-                                 character: "Parallel Charlie", interrupt: true)
+    func startChapter(_ n: Int, playLoading: Bool = true, completion: (() -> Void)? = nil) {
         guard n <= unlocked else {
             announce("Chapter \(n) is locked. Finish chapter \(unlocked) first.", character: "Parallel Charlie")
             audio.earcon("error")
             return
         }
-        chapterNumber = n
-        roomIndex = 0
-        x = 4; y = 3; facing = .east; questStep = 0
-        battle = nil
-        audio.start()
-        audio.playMusic(theme: musicTheme)
-        startBeacons()
-        updateSonar()
-        let c = chapter
-        announce("Loaded. Chapter \(n): \(c.title). \(room.name). Quest: \(questText). Facing east. \(wallSummary())")
-        Haptics.play("success")
+        let perform = { [weak self] in
+            guard let self else { return }
+            self.chapterNumber = n
+            self.roomIndex = 0
+            self.x = 4; self.y = 3; self.facing = .east; self.questStep = 0
+            self.battle = nil
+            self.audio.start()
+            self.audio.playMusic(theme: self.musicTheme)
+            self.startBeacons()
+            self.updateSonar()
+            let c = self.chapter
+            self.announce("Chapter \(n): \(c.title). \(self.room.name). Quest: \(self.questText). Facing east. \(self.wallSummary())")
+            Haptics.play("success")
+            completion?()
+        }
+        // Every load as slow as a PS1: the chapter only appears
+        // when the disc load finishes (pace in Settings).
+        if playLoading {
+            let title = ChapterCatalogue.all.first { $0.number == n }?.title ?? ""
+            DiscLoader.shared.run(moment: .loading,
+                                  label: "Loading chapter \(n)\(title.isEmpty ? "" : ", \(title)"). Preparing rooms, voices and sonar.",
+                                  completion: perform)
+        } else {
+            perform()
+        }
     }
 
-    func continueGame(playLoading: Bool = true) {
-        if playLoading { audio.disc(.loading) }
-        VoiceStudio.shared.speak("Loading your game. Disc seeking. Reading save, chapter, voices and sonar.",
-                                 character: "Parallel Charlie", interrupt: true)
-        if let save = loadSlot(1) {
-            apply(save)
-            announce("Loaded. Continued. Chapter \(chapterNumber): \(chapter.title). \(room.name). Quest: \(questText).")
-        } else {
-            startChapter(1, playLoading: false)
+    func continueGame(playLoading: Bool = true, completion: (() -> Void)? = nil) {
+        let perform = { [weak self] in
+            guard let self else { return }
+            if let save = self.loadSlot(1) {
+                self.apply(save)
+                self.announce("Continued. Chapter \(self.chapterNumber): \(self.chapter.title). \(self.room.name). Quest: \(self.questText).")
+                self.audio.playMusic(theme: self.musicTheme)
+                self.startBeacons()
+                self.updateSonar()
+                completion?()
+            } else {
+                self.startChapter(1, playLoading: false, completion: completion)
+            }
         }
-        audio.playMusic(theme: musicTheme)
-        startBeacons()
-        updateSonar()
+        if playLoading {
+            DiscLoader.shared.run(moment: .loading,
+                                  label: "Loading your game. Reading save, chapter, voices and sonar.",
+                                  completion: perform)
+        } else {
+            perform()
+        }
     }
 
     // MARK: Movement
 
     func turn(left: Bool) {
+        if DiscLoader.shared.rejectIfLoading(source: "Turn") { return }
         facing = left ? facing.left : facing.right
         audio.playTone(freq: left ? 440 : 554, seconds: 0.12, gain: 0.2, pan: left ? -0.6 : 0.6)
         Haptics.play("button")
@@ -237,6 +256,7 @@ final class NativeGame: ObservableObject {
     }
 
     func move(_ dir: Direction) {
+        if DiscLoader.shared.rejectIfLoading(source: "Move \(dir.rawValue)") { return }
         facing = dir
         let nx = x + dir.dx
         let ny = y + dir.dy
@@ -306,28 +326,38 @@ final class NativeGame: ObservableObject {
     }
 
     private func enterDoor(_ door: Door) {
-        // Major doors get a PS1-style disc seek, like loading the next area.
+        // Every door is a disc load, as slow as a PS1: major doors
+        // (portal, hall, supermarket…) load longest, ordinary room
+        // doors still take their proper seek-and-read time. The
+        // next room only appears when the load finishes; music
+        // keeps playing underneath.
         let majorWords = ["portal", "kingdom hall", "supermarket", "woolworths", "noel leeming",
                           "hospital", "school", "gate", "garage", "station", "ferry", "airport",
                           "library", "museum", "theatre", "stadium"]
         let doorText = (door.label + " " + room.name).lowercased()
-        if majorWords.contains(where: { doorText.contains($0) }) { audio.disc(.majorDoor) }
-        audio.earcon(room.name.lowercased().contains("portal") || door.label.lowercased().contains("portal") ? "portal" : "door")
-        Haptics.play("door")
+        let major = majorWords.contains { doorText.contains($0) }
         let from = room.name
-        roomIndex = door.room
-        // Arrive just inside the matching door of the new room.
-        let doors = room.doors
-        if let back = doors.first(where: { $0.label.lowercased().contains("back") }) ?? doors.first {
-            x = min(max(back.x + (back.x == 0 ? 1 : -1), 1), room.width - 2)
-            y = back.y
-        } else {
-            x = 4; y = 3
+        let portal = room.name.lowercased().contains("portal") || door.label.lowercased().contains("portal")
+        DiscLoader.shared.run(moment: .majorDoor,
+                              label: "Loading through \(door.label) from \(from).",
+                              authenticDuration: major ? 5.0 : 3.0) { [weak self] in
+            guard let self else { return }
+            self.audio.earcon(portal ? "portal" : "door")
+            Haptics.play("door")
+            self.roomIndex = door.room
+            // Arrive just inside the matching door of the new room.
+            let doors = self.room.doors
+            if let back = doors.first(where: { $0.label.lowercased().contains("back") }) ?? doors.first {
+                self.x = min(max(back.x + (back.x == 0 ? 1 : -1), 1), self.room.width - 2)
+                self.y = back.y
+            } else {
+                self.x = 4; self.y = 3
+            }
+            self.audio.footstep(surface: self.room.surface)
+            self.advanceQuestIfRoomMatches()
+            self.announce("Left \(from). Entered \(self.room.name) through \(door.label). Surface \(self.room.surface). Quest: \(self.questText). \(self.nearestSummary())")
+            self.updateSonar()
         }
-        audio.footstep(surface: room.surface)
-        advanceQuestIfRoomMatches()
-        announce("Left \(from). Entered \(room.name) through \(door.label). Surface \(room.surface). Quest: \(questText). \(nearestSummary())")
-        updateSonar()
     }
 
     private func advanceQuestIfRoomMatches() {
@@ -339,17 +369,20 @@ final class NativeGame: ObservableObject {
     }
 
     func completeChapter() {
-        audio.disc(.cutscene)
-        VoiceStudio.shared.speak("Chapter complete. Disc seeking. Saving progress and unlocking the next chapter.",
-                                 character: "Parallel Charlie", interrupt: true)
-        completed.insert(chapterNumber)
-        unlocked = max(unlocked, min(200, chapterNumber + 1))
-        questStep = chapter.quest.count
-        inventory["portalkey", default: 0] += 1
-        audio.earcon("success")
-        Haptics.play("success")
-        announce("Chapter \(chapterNumber) complete. Keepsake earned: \(chapter.keepsake). Chapter \(min(200, chapterNumber + 1)) unlocked.", character: "Parallel Charlie")
-        saveSlot(1)
+        if DiscLoader.shared.rejectIfLoading(source: "Complete chapter") { return }
+        let finished = chapterNumber
+        DiscLoader.shared.run(moment: .cutscene,
+                              label: "Chapter complete cutscene. Saving progress and unlocking the next chapter.") { [weak self] in
+            guard let self else { return }
+            self.completed.insert(finished)
+            self.unlocked = max(self.unlocked, min(200, finished + 1))
+            self.questStep = self.chapter.quest.count
+            self.inventory["portalkey", default: 0] += 1
+            self.audio.earcon("success")
+            Haptics.play("success")
+            self.announce("Chapter \(finished) complete. Keepsake earned: \(self.chapter.keepsake). Chapter \(min(200, finished + 1)) unlocked.", character: "Parallel Charlie")
+            self.saveSlot(1, announceSave: false)
+        }
     }
 
     // MARK: Interaction
@@ -390,6 +423,7 @@ final class NativeGame: ObservableObject {
     }
 
     func encourage() {
+        if DiscLoader.shared.rejectIfLoading(source: "Encourage") { return }
         let here = rosterHere()
         guard let target = here.min(by: { distance($0.x, $0.y) < distance($1.x, $1.y) }) else { announce("No one here to encourage right now. \(nearestSummary())", character: "Parallel Charlie"); return }
         let npc = target.npc
@@ -413,6 +447,7 @@ final class NativeGame: ObservableObject {
     }
 
     func chat(_ topic: String) {
+        if DiscLoader.shared.rejectIfLoading(source: "Chat") { return }
         let here = rosterHere().map { $0.npc.name }.joined(separator: ", ")
         let reply: String
         switch topic.lowercased() {
@@ -437,6 +472,7 @@ final class NativeGame: ObservableObject {
     }
 
     func interact() {
+        if DiscLoader.shared.rejectIfLoading(source: "Interact") { return }
         let r = room
         let fx = x + facing.dx
         let fy = y + facing.dy
@@ -522,6 +558,7 @@ final class NativeGame: ObservableObject {
     }
 
     func scan() -> String {
+        if DiscLoader.shared.rejectIfLoading(source: "Scan") { return DiscLoader.shared.text }
         let r = room
         var lines: [(Int, String)] = []
         for npc in r.npcs { lines.append((distance(npc.x, npc.y), "\(npc.name), person, \(distance(npc.x, npc.y)) steps \(bearing(npc.x, npc.y))")) }
@@ -550,10 +587,12 @@ final class NativeGame: ObservableObject {
     }
 
     func examine() {
+        if DiscLoader.shared.rejectIfLoading(source: "Examine") { return }
         announce("\(room.name). Surface \(room.surface). Facing \(facing.rawValue). \(wallSummary()) \(nearestSummary()) Quest: \(questText).")
     }
 
     func listen() {
+        if DiscLoader.shared.rejectIfLoading(source: "Listen") { return }
         audio.earcon("doorbeacon")
         announce("Listening. \(wallSummary()) Door beacon \(nearestDoorText()). Surface \(room.surface).")
     }
@@ -619,24 +658,35 @@ final class NativeGame: ObservableObject {
     // MARK: Battle (gentle, compassionate: worries, not monsters)
 
     func startBattle() {
+        if DiscLoader.shared.rejectIfLoading(source: "Battle") { return }
         let enemies = ["Frightening News", "Cyber Worry", "Queue Grumble", "Sleepless Night", "Old Lie in New Words"]
         let enemy = enemies[chapterNumber % enemies.count]
         let level = 3 + chapterNumber / 10
-        battle = BattleState(enemy: enemy, enemyLevel: level,
+        let state = BattleState(enemy: enemy, enemyLevel: level,
                              enemyHP: 20 + level * 4, enemyMaxHP: 20 + level * 4,
                              log: "A wild \(enemy) appeared, level \(level). Charlie and Parallel Charlie stand together.")
-        audio.disc(.cutscene)
-        audio.earcon("battle")
-        Haptics.play("battle")
-        announce(battle!.log, character: "Parallel Charlie")
+        DiscLoader.shared.run(moment: .cutscene,
+                              label: "Loading battle with \(enemy).") { [weak self] in
+            guard let self else { return }
+            self.battle = state
+            self.audio.earcon("battle")
+            Haptics.play("battle")
+            self.announce(state.log, character: "Parallel Charlie")
+        }
     }
 
     func battleMove(_ move: String) {
+        if DiscLoader.shared.rejectIfLoading(source: "Battle move") { return }
         guard var b = battle else { return }
         if move == "Flee" {
-            battle = nil
-            audio.earcon("door")
-            announce("Makes a break for it. Escaped safely, hug intact.", character: "Parallel Charlie")
+            DiscLoader.shared.run(moment: .menuReturn,
+                                  label: "Loading back to \(room.name).") { [weak self] in
+                guard let self else { return }
+                self.battle = nil
+                self.audio.earcon("door")
+                self.announce("Makes a break for it. Escaped safely, hug intact.", character: "Parallel Charlie")
+                self.updateSonar()
+            }
             return
         }
         let power: Int
@@ -662,9 +712,15 @@ final class NativeGame: ObservableObject {
                     party[i].hp = party[i].maxHP
                 }
             }
-            battle = nil
-            audio.earcon("success")
-            announce("Victory. \(move) did \(damage). \(b.enemy) melted into a small, manageable thought. Gained \(xp) XP and \(won) gold.", character: "Parallel Charlie")
+            let victory = "Victory. \(move) did \(damage). \(b.enemy) melted into a small, manageable thought. Gained \(xp) XP and \(won) gold."
+            DiscLoader.shared.run(moment: .menuReturn,
+                                  label: "Loading back to \(room.name).") { [weak self] in
+                guard let self else { return }
+                self.battle = nil
+                self.audio.earcon("success")
+                self.announce(victory, character: "Parallel Charlie")
+                self.updateSonar()
+            }
             return
         }
         let counter = Int.random(in: 2...7)
@@ -677,6 +733,7 @@ final class NativeGame: ObservableObject {
     // MARK: Shop / items
 
     func buy(_ item: ItemDef) {
+        if DiscLoader.shared.rejectIfLoading(source: "Buy") { return }
         guard gold >= item.price else {
             audio.earcon("error")
             announce("Not enough gold for \(item.name). Gold \(gold), price \(item.price).", character: "Tash")
@@ -689,6 +746,7 @@ final class NativeGame: ObservableObject {
     }
 
     func sell(_ item: ItemDef) {
+        if DiscLoader.shared.rejectIfLoading(source: "Sell") { return }
         guard (inventory[item.id] ?? 0) > 0, item.price > 0 else {
             announce("Cannot sell \(item.name).", character: "Tash")
             return
@@ -699,6 +757,7 @@ final class NativeGame: ObservableObject {
     }
 
     func useItem(_ item: ItemDef) {
+        if DiscLoader.shared.rejectIfLoading(source: "Use item") { return }
         guard (inventory[item.id] ?? 0) > 0 else { announce("You do not have \(item.name)."); return }
         inventory[item.id, default: 0] -= 1
         switch item.id {
@@ -716,7 +775,7 @@ final class NativeGame: ObservableObject {
 
     // MARK: Save slots
 
-    func saveSlot(_ slot: Int) {
+    func saveSlot(_ slot: Int, announceSave: Bool = true) {
         let save = SaveState(chapter: chapterNumber, room: roomIndex, x: x, y: y,
                              facing: facing.rawValue, questStep: questStep, gold: gold,
                              inventory: inventory, party: party,
@@ -727,7 +786,7 @@ final class NativeGame: ObservableObject {
         if let data = try? JSONEncoder().encode(save) {
             UserDefaults.standard.set(data, forKey: "pb-native-save-\(slot)")
         }
-announce("Saved in slot \(slot). Chapter \(chapterNumber), \(room.name).", character: "Parallel Charlie")
+if announceSave { announce("Saved in slot \(slot). Chapter \(chapterNumber), \(room.name).", character: "Parallel Charlie") }
     }
 
     func loadSlot(_ slot: Int) -> SaveState? {

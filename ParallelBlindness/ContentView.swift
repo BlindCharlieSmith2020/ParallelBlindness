@@ -16,6 +16,8 @@ struct ContentView: View {
     @StateObject private var game = NativeGame()
     @StateObject private var imports = ImportManager()
     @StateObject private var controller = ControllerInput()
+    @ObservedObject private var loader = DiscLoader.shared
+    @State private var suppressNextSheetReturn = false
     @State private var showingMenu = false
     @State private var showingVoices = false
     @State private var showingChapters = false
@@ -83,12 +85,12 @@ struct ContentView: View {
                     Text(game.status)
                         .font(.footnote)
                         .accessibilityLabel("Status. \(game.status)")
-                    if !loadingText.isEmpty {
+                    if loader.isLoading || !loadingText.isEmpty {
                         HStack(spacing: 10) {
                             ProgressView()
-                            Text(loadingText)
+                            Text(loader.isLoading ? loader.text : loadingText)
                         }
-                        .accessibilityLabel("Loading. \(loadingText)")
+                        .accessibilityLabel("Loading. \(loader.isLoading ? loader.text : loadingText)")
                     }
                     Text(inputStatus)
                         .font(.footnote)
@@ -134,7 +136,7 @@ struct ContentView: View {
                         .font(.footnote)
                     Text(NativeAudio.shared.musicStatus)
                         .font(.footnote)
-                    Text("CC0 music and sounds, licence log in app files. Music keeps playing through disc loading, doors and cutscenes — no ducking, no stopping; adjust volumes in Settings.")
+                    Text("CC0 music and sounds, licence log in app files. Every load is as slow as a PS1 by default — disc sounds, spoken progress, music playing underneath, no ducking. Loading pace (Authentic PS1, Fast, Instant) is in Settings.")
                         .font(.footnote)
                 }
                 .padding()
@@ -152,7 +154,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showingMenu, onDismiss: { sheetReturned("Menu") }) { MenuView(game: game) }
-            .sheet(isPresented: $showingChat) {
+            .sheet(isPresented: $showingChat, onDismiss: { sheetReturned("Chat") }) {
                 NavigationStack {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Chat with Parallel Charlie").font(.headline)
@@ -179,12 +181,12 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showingVoices, onDismiss: { sheetReturned("Voice selections") }) { VoiceStudioView() }
-            .sheet(isPresented: $showingChapters, onDismiss: { sheetReturned("Chapters") }) { ChaptersView(game: game, started: $started) }
+            .sheet(isPresented: $showingChapters, onDismiss: { sheetReturned("Chapters") }) { ChaptersView(game: game, started: $started, suppressReturn: $suppressNextSheetReturn) }
             .sheet(isPresented: $showingSettings, onDismiss: { sheetReturned("Settings") }) {
                 SettingsView(game: game, showingHTML: $showingHTML)
             }
             .sheet(isPresented: $showingImports, onDismiss: { sheetReturned("Import files") }) { ImportView(imports: imports) }
-            .sheet(isPresented: $showingHTML) {
+            .sheet(isPresented: $showingHTML, onDismiss: { sheetReturned("HTML fallback") }) {
                 NavigationStack {
                     GameWebView(status: $htmlStatus)
                         .navigationTitle("HTML fallback")
@@ -260,12 +262,12 @@ struct ContentView: View {
                 Text(bootStage)
                     .multilineTextAlignment(.center)
                     .accessibilityLabel("Boot status. \(bootStage)")
-                if bootInProgress || !loadingText.isEmpty {
+                if bootInProgress || loader.isLoading || !loadingText.isEmpty {
                     HStack(spacing: 10) {
                         ProgressView()
-                        Text(loadingText.isEmpty ? bootStage : loadingText)
+                        Text(loader.isLoading ? loader.text : (loadingText.isEmpty ? bootStage : loadingText))
                     }
-                    .accessibilityLabel("Loading. \(loadingText.isEmpty ? bootStage : loadingText)")
+                    .accessibilityLabel("Loading. \(loader.isLoading ? loader.text : (loadingText.isEmpty ? bootStage : loadingText))")
                 }
                 Text(inputStatus)
                     .font(.footnote)
@@ -305,14 +307,21 @@ struct ContentView: View {
             feedback("\(source) received. Already booting. \(bootStage) Skip boot is ready.")
             return
         }
+        if loader.rejectIfLoading(source: source) { return }
         bootInProgress = true
         bootToken += 1
         let token = bootToken
-        // Immediate disc sound and spoken progress before anything else.
-        NativeAudio.shared.disc(.loading)
-        setLoading("Loading. Inserting disc. LifeRocks Ltd logo next.", percent: 5)
+        // Authentic PS1 boot by default: logos and disc boot take
+        // their proper time (about 15 seconds all up), disc sounds
+        // and spoken progress throughout, music underneath, no
+        // ducking. Fast is quarter time, Instant near-immediate —
+        // Settings, Loading pace. Skip boot still escapes anytime.
+        let scale = NativeAudio.shared.loadingPace.scale
+        let unit = scale == 0 ? 0.12 : 2.8 * scale
         NativeAudio.shared.start()
         NativeAudio.shared.playMusic(theme: "home")
+        NativeAudio.shared.disc(.boot, span: unit * 3)
+        setLoading("Loading, 0 percent. Inserting disc. Tray closing, disc spinning up. Music playing underneath.", percent: 0)
 
         func stage(_ delay: Double, _ body: @escaping () -> Void) {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -320,29 +329,44 @@ struct ContentView: View {
                 body()
             }
         }
-        stage(0.15) {
+        stage(unit * 0.5) {
+            setLoading("Loading, 12 percent. Laser seeking. LifeRocks Ltd logo next.", percent: 12)
+        }
+        stage(unit) {
             bootLogoStage = 1
             bootStage = "LifeRocks Ltd. Life rocks."
             setLoading("Loading, 25 percent. LifeRocks Ltd.", percent: 25)
             NativeAudio.shared.logo(.lifeRocks)
         }
-        stage(1.25) {
+        stage(unit * 1.5) {
+            setLoading("Loading, 37 percent. Reading the disc.", percent: 37)
+            NativeAudio.shared.keepMusicPlaying()
+        }
+        stage(unit * 2) {
             bootLogoStage = 2
             bootStage = "In cooperation with MuseAI."
             setLoading("Loading, 50 percent. In cooperation with MuseAI.", percent: 50)
             NativeAudio.shared.logo(.museAI)
         }
-        stage(2.25) {
+        stage(unit * 2.5) {
+            setLoading("Loading, 62 percent. Laser seeking again.", percent: 62)
+            NativeAudio.shared.keepMusicPlaying()
+        }
+        stage(unit * 3) {
             bootLogoStage = 3
             bootStage = "Tray closing. Disc spinning up. Laser seeking."
             setLoading("Loading, 75 percent. Parallel Blindness disc spinning up, laser seeking.", percent: 75)
-            NativeAudio.shared.disc(.bootLogo)
+            NativeAudio.shared.disc(.bootLogo, span: scale == 0 ? 0.3 : 6.0 * scale)
         }
-        stage(3.35) {
+        stage(unit * 3 + (scale == 0 ? 0.15 : 3.0 * scale)) {
+            setLoading("Loading, 87 percent. Reading the disc, nearly there.", percent: 87)
+            NativeAudio.shared.keepMusicPlaying()
+        }
+        stage(unit * 3 + (scale == 0 ? 0.3 : 6.0 * scale)) {
             bootStage = "Parallel Blindness. Main menu loaded."
             setLoading("Loaded, 100 percent. Main menu. Play with voices, voice selections, or new game chapter one.", percent: 100)
         }
-        stage(3.75) {
+        stage(unit * 3 + (scale == 0 ? 0.45 : 6.9 * scale)) {
             booted = true
             bootInProgress = false
             loadingText = ""
@@ -354,7 +378,8 @@ struct ContentView: View {
     private func skipBoot(source: String) {
         bootToken += 1
         bootInProgress = false
-        NativeAudio.shared.disc(.menuReturn)
+        DiscLoader.shared.cancel()
+        NativeAudio.shared.disc(.menuReturn, span: 0.6)
         NativeAudio.shared.playMusic(theme: "home")
         booted = true
         loadingText = ""
@@ -410,11 +435,19 @@ struct ContentView: View {
     }
 
     private func sheetReturned(_ name: String) {
-        if started { NativeAudio.shared.disc(.menuReturn) }
-        loadingText = ""
-        inputStatus = "\(name) closed. \(started ? game.status : "Main menu ready.")"
-        VoiceStudio.shared.speak(inputStatus, character: "Parallel Charlie", interrupt: true)
-        focusSoon(started ? "play" : "voices")
+        if suppressNextSheetReturn {
+            suppressNextSheetReturn = false
+            return
+        }
+        // Returning is a load too — as slow as a PS1, disc seeking,
+        // spoken progress, music underneath.
+        loader.run(moment: .menuReturn,
+                   label: "Loading back from \(name).") { [self] in
+            loadingText = ""
+            inputStatus = "\(name) closed. \(started ? game.status : "Main menu ready.")"
+            VoiceStudio.shared.speak(inputStatus, character: "Parallel Charlie", interrupt: true)
+            focusSoon(started ? "play" : "voices")
+        }
     }
 
     private func closeSheets(source: String) {
@@ -435,65 +468,81 @@ struct ContentView: View {
             feedback("\(source) received. Game already started. \(game.status)")
             return
         }
-        started = true
-        NativeAudio.shared.disc(.loading)
-        setLoading("\(source) received. Loading game with voices. Disc seeking.", percent: 10)
+        if loader.rejectIfLoading(source: source) { return }
         NativeAudio.shared.start()
-        game.continueGame(playLoading: false)
-        loadingText = ""
-        inputStatus = "Game loaded. \(game.status)"
+        game.continueGame { [self] in
+            started = true
+            inputStatus = "Game loaded. \(game.status)"
+            focusSoon("play")
+        }
     }
 
     private func newGame(source: String) {
-        started = true
-        NativeAudio.shared.disc(.loading)
-        setLoading("\(source) received. Loading new game chapter one. Disc seeking.", percent: 10)
-        game.startChapter(1, playLoading: false)
-        loadingText = ""
-        inputStatus = "New game loaded. \(game.status)"
+        if loader.rejectIfLoading(source: source) { return }
+        game.startChapter(1) { [self] in
+            started = true
+            inputStatus = "New game loaded. \(game.status)"
+        }
     }
 
     private func openVoices(source: String) {
-        NativeAudio.shared.disc(.loading)
-        setLoading("\(source) received. Loading voice selections. Choose a character, then a voice.", percent: 20)
+        if loader.rejectIfLoading(source: source) { return }
         VoiceStudio.shared.preloadVoices()
-        if !booted {
-            bootToken += 1
-            bootInProgress = false
-            booted = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+        loader.run(moment: .loading,
+                   label: "Loading voice selections. Choose a character, then a voice.",
+                   authenticDuration: 3.0) { [self] in
+            if !booted {
+                bootToken += 1
+                bootInProgress = false
+                booted = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showingVoices = true }
+            } else {
                 showingVoices = true
-                loadingText = ""
             }
-        } else {
-            showingVoices = true
-            loadingText = ""
         }
     }
 
     private func openMenu(source: String) {
-        feedback("\(source) received. Opening menu. Party, bag, shop, quest and save slots.")
-        showingMenu = true
+        if loader.rejectIfLoading(source: source) { return }
+        loader.run(moment: .menuReturn,
+                   label: "Loading menu. Party, bag, shop, quest and save slots.") { [self] in
+            showingMenu = true
+        }
     }
 
     private func openChapters(source: String) {
-        NativeAudio.shared.disc(.loading)
-        setLoading("\(source) received. Loading chapters. Chapter \(game.unlocked) unlocked.", percent: 20)
-        showingChapters = true
-        loadingText = ""
+        if loader.rejectIfLoading(source: source) { return }
+        loader.run(moment: .loading,
+                   label: "Loading chapters. Chapter \(game.unlocked) unlocked.",
+                   authenticDuration: 3.0) { [self] in
+            showingChapters = true
+        }
     }
 
     private func openSettings(source: String) {
-        feedback("\(source) received. Opening settings. Voices, sonar, music, disc loading and haptics.")
-        showingSettings = true
+        if loader.rejectIfLoading(source: source) { return }
+        loader.run(moment: .menuReturn,
+                   label: "Loading settings. Voices, sonar, music, disc loading and haptics.") { [self] in
+            showingSettings = true
+        }
     }
 
     private func openImports(source: String) {
-        NativeAudio.shared.disc(.loading)
-        setLoading("\(source) received. Loading import files.", percent: 20)
-        imports.refresh(announce: true)
-        showingImports = true
-        loadingText = ""
+        if loader.rejectIfLoading(source: source) { return }
+        loader.run(moment: .loading,
+                   label: "Loading import files.",
+                   authenticDuration: 3.0) { [self] in
+            imports.refresh(announce: true)
+            showingImports = true
+        }
+    }
+
+    private func openChat(source: String) {
+        if loader.rejectIfLoading(source: source) { return }
+        loader.run(moment: .menuReturn,
+                   label: "Loading chat with Parallel Charlie.") { [self] in
+            showingChat = true
+        }
     }
 
     private func stopSpeech(source: String) {
@@ -504,6 +553,7 @@ struct ContentView: View {
     }
 
     private func performMove(_ direction: Direction, source: String) {
+        if loader.rejectIfLoading(source: source) { inputStatus = loader.text; return }
         inputStatus = "\(source) \(direction.rawValue). Moving."
         Haptics.play("button")
         game.move(direction)
@@ -511,12 +561,14 @@ struct ContentView: View {
     }
 
     private func performTurn(left: Bool, source: String) {
+        if loader.rejectIfLoading(source: source) { inputStatus = loader.text; return }
         inputStatus = "\(source) turn \(left ? "left" : "right")."
         game.turn(left: left)
         inputStatus = game.status
     }
 
     private func performInteract(source: String) {
+        if loader.rejectIfLoading(source: source) { inputStatus = loader.text; return }
         inputStatus = "\(source) interact."
         Haptics.play("select")
         game.interact()
@@ -527,6 +579,15 @@ struct ContentView: View {
 
     private func handleKey(_ raw: String) {
         let key = raw.lowercased()
+        if loader.isLoading && !sheetOpen {
+            if key == UIKeyCommand.inputEscape.lowercased() {
+                stopSpeech(source: "Keyboard Escape")
+            } else {
+                _ = loader.rejectIfLoading(source: "Keyboard \(raw)")
+                inputStatus = loader.text
+            }
+            return
+        }
         if sheetOpen {
             if key == UIKeyCommand.inputEscape.lowercased() {
                 closeSheets(source: "Keyboard Escape")
@@ -616,6 +677,15 @@ struct ContentView: View {
         default:
             break
         }
+        if loader.isLoading {
+            if event.action == .back && !sheetOpen {
+                stopSpeech(source: source)
+            } else {
+                _ = loader.rejectIfLoading(source: source)
+                inputStatus = loader.text
+            }
+            return
+        }
         if sheetOpen {
             switch event.action {
             case .back, .voices, .menu, .settings, .chapters:
@@ -635,13 +705,13 @@ struct ContentView: View {
                 openVoices(source: source)
             case .menu:
                 skipBoot(source: source)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showingMenu = true }
+                openMenu(source: source)
             case .settings:
                 skipBoot(source: source)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showingSettings = true }
+                openSettings(source: source)
             case .chapters:
                 skipBoot(source: source)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showingChapters = true }
+                openChapters(source: source)
             default:
                 feedback("\(source) received. Cross boots, Triangle chooses voices, Circle skips boot.")
             }
@@ -741,10 +811,7 @@ struct ContentView: View {
                     game.encourage()
                     inputStatus = game.status
                 }
-                Button("Chat") {
-                    feedback("Touch Chat received. Opening chat with Parallel Charlie.")
-                    showingChat = true
-                }
+                Button("Chat") { openChat(source: "Touch") }
                 Button("Examine") { game.examine(); inputStatus = game.status }
                 Button("Listen") { game.listen(); inputStatus = game.status }
                 Button("Scan") { _ = game.scan(); inputStatus = game.status }
@@ -836,11 +903,21 @@ final class KeyCaptureUIView: UIView {
 
 struct MenuView: View {
     @ObservedObject var game: NativeGame
+    @ObservedObject private var loader = DiscLoader.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
+                if loader.isLoading {
+                    Section("Disc loading") {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(loader.text)
+                        }
+                        .accessibilityLabel("Loading. \(loader.text)")
+                    }
+                }
                 Section("Party") {
                     ForEach(game.party) { member in
                         Text("\(member.name), level \(member.level), HP \(member.hp) of \(member.maxHP), XP \(member.xp)")
@@ -881,15 +958,24 @@ struct MenuView: View {
                         HStack {
                             Text(game.slotSummary(slot))
                             Spacer()
-                            Button("Save") { game.saveSlot(slot) }
+                            Button("Save") {
+                                if loader.rejectIfLoading(source: "Save slot \(slot)") { return }
+                                loader.run(moment: .menuReturn,
+                                           label: "Saving to memory card slot \(slot). Do not remove the memory card.",
+                                           authenticDuration: 3.0) {
+                                    game.saveSlot(slot)
+                                }
+                            }
                             Button("Load") {
-                                NativeAudio.shared.disc(.loading)
-                                VoiceStudio.shared.speak("Loading save slot \(slot). Disc seeking.", character: "Parallel Charlie", interrupt: true)
-                                if let save = game.loadSlot(slot) {
-                                    game.apply(save)
-                                    game.announce("Loaded slot \(slot). Chapter \(game.chapterNumber), \(game.room.name).")
-                                } else {
-                                    game.announce("Slot \(slot) is empty. Nothing loaded.")
+                                if loader.rejectIfLoading(source: "Load slot \(slot)") { return }
+                                loader.run(moment: .loading,
+                                           label: "Loading save slot \(slot) from the memory card.") {
+                                    if let save = game.loadSlot(slot) {
+                                        game.apply(save)
+                                        game.announce("Slot \(slot). Chapter \(game.chapterNumber), \(game.room.name). Quest: \(game.questText).")
+                                    } else {
+                                        game.announce("Slot \(slot) is empty. Nothing loaded.")
+                                    }
                                 }
                             }
                         }
@@ -899,7 +985,10 @@ struct MenuView: View {
             .navigationTitle("Menu")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") {
+                        if loader.rejectIfLoading(source: "Done") { return }
+                        dismiss()
+                    }
                 }
             }
         }
@@ -908,8 +997,20 @@ struct MenuView: View {
 
 struct VoiceStudioView: View {
     @ObservedObject private var studio = VoiceStudio.shared
+    @ObservedObject private var loader = DiscLoader.shared
     @Environment(\.dismiss) private var dismiss
     @State private var status = "Loading voice selections."
+    @State private var selectedCharacter: String? = nil
+    @State private var showingCharacter = false
+
+    private func openCharacter(_ character: String) {
+        if loader.rejectIfLoading(source: character) { return }
+        loader.run(moment: .menuReturn,
+                   label: "Loading voice choices for \(character).") {
+            selectedCharacter = character
+            showingCharacter = true
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -931,8 +1032,8 @@ struct VoiceStudioView: View {
                 }
                 Section("Main cast") {
                     ForEach(VoiceStudio.mainCharacters, id: \.self) { character in
-                        NavigationLink {
-                            VoiceCharacterView(character: character)
+                        Button {
+                            openCharacter(character)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(character)
@@ -946,8 +1047,8 @@ struct VoiceStudioView: View {
                 }
                 Section("Encourageable friends") {
                     ForEach(NPCRoster.names, id: \.self) { character in
-                        NavigationLink {
-                            VoiceCharacterView(character: character)
+                        Button {
+                            openCharacter(character)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(character)
@@ -958,6 +1059,11 @@ struct VoiceStudioView: View {
                         }
                         .accessibilityLabel("\(character). Current voice \(studio.voiceName(for: character)). Choose voice, pitch, rate, volume and test.")
                     }
+                }
+            }
+            .navigationDestination(isPresented: $showingCharacter) {
+                if let selectedCharacter {
+                    VoiceCharacterView(character: selectedCharacter)
                 }
             }
             .navigationTitle("Voice selections")
@@ -1090,18 +1196,32 @@ struct VoiceCharacterView: View {
 struct ChaptersView: View {
     @ObservedObject var game: NativeGame
     @Binding var started: Bool
+    @Binding var suppressReturn: Bool
+    @ObservedObject private var loader = DiscLoader.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
+                if loader.isLoading {
+                    Section("Disc loading") {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(loader.text)
+                        }
+                        .accessibilityLabel("Loading. \(loader.text)")
+                    }
+                }
                 ForEach(ChapterCatalogue.all, id: \.number) { entry in
                     Button {
-                        NativeAudio.shared.disc(.loading)
-                        VoiceStudio.shared.speak("Loading chapter \(entry.number), \(entry.title). Disc seeking.", character: "Parallel Charlie", interrupt: true)
-                        started = true
-                        game.startChapter(entry.number, playLoading: false)
-                        dismiss()
+                        if loader.rejectIfLoading(source: "Chapter \(entry.number)") { return }
+                        loader.run(moment: .loading,
+                                   label: "Loading chapter \(entry.number), \(entry.title). Preparing rooms, voices and sonar.") {
+                            started = true
+                            suppressReturn = true
+                            game.startChapter(entry.number, playLoading: false)
+                            dismiss()
+                        }
                     } label: {
                         VStack(alignment: .leading) {
                             Text("Chapter \(entry.number): \(entry.title)\(entry.number > game.unlocked ? " — locked" : "")\(game.completed.contains(entry.number) ? " — complete" : "")")
@@ -1114,7 +1234,10 @@ struct ChaptersView: View {
             .navigationTitle("200 chapters")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") {
+                        if loader.rejectIfLoading(source: "Done") { return }
+                        dismiss()
+                    }
                 }
             }
         }
@@ -1131,13 +1254,24 @@ struct SettingsView: View {
     @State private var footstepVolume = Double(NativeAudio.shared.footstepVolume)
     @State private var discOn = NativeAudio.shared.discSoundsOn
     @State private var discVolume = Double(NativeAudio.shared.discVolume)
+    @State private var loadingPace = NativeAudio.shared.loadingPace
+    @ObservedObject private var loader = DiscLoader.shared
+    @State private var showingVoicesInSettings = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section("Voice selections") {
-                    NavigationLink("Choose character voices") { VoiceStudioView() }
-                        .accessibilityHint("Per character installed voice picker, pitch, rate, volume and test. Saved on device.")
+                    Button("Choose character voices") {
+                        if loader.rejectIfLoading(source: "Voice selections") { return }
+                        loader.run(moment: .loading,
+                                   label: "Loading voice selections. Choose a character, then a voice.",
+                                   authenticDuration: 3.0) {
+                            showingVoicesInSettings = true
+                        }
+                    }
+                    .accessibilityHint("Per character installed voice picker, pitch, rate, volume and test. Saved on device.")
+                    .navigationDestination(isPresented: $showingVoicesInSettings) { VoiceStudioView() }
                     Text("14 main characters plus 60 encourageable NPCs. More than 53 voices to cast, Charlie.")
                         .font(.footnote)
                 }
@@ -1203,10 +1337,23 @@ struct SettingsView: View {
                         .font(.footnote)
                 }
                 Section("PS1-style disc loading") {
+                    Picker("Loading pace", selection: $loadingPace) {
+                        ForEach(LoadingPace.allCases, id: \.self) { pace in
+                            Text(pace.rawValue).tag(pace)
+                        }
+                    }
+                    .onChange(of: loadingPace) { pace in
+                        NativeAudio.shared.loadingPace = pace
+                        VoiceStudio.shared.speak("Loading pace: \(pace.rawValue). \(pace.spoken)", character: "Parallel Charlie", interrupt: true)
+                        NativeAudio.shared.disc(.menuReturn)
+                    }
+                    .accessibilityHint("Authentic PS1 is the default: every load takes its proper disc time. Fast is quarter time. Instant skips the wait.")
+                    Text("Authentic PS1 durations: boot about 15 seconds with LifeRocks Ltd and MuseAI logos, game and chapter loads 8 seconds, cutscenes and battles 5 and a half, major doors 5, ordinary doors 3, menus and returns 2 and a half. Disc seek and read sounds repeat across every load, progress is spoken, and music keeps playing underneath with no ducking.")
+                        .font(.footnote)
                     Toggle("Disc loading sounds", isOn: $discOn)
                         .onChange(of: discOn) { value in
                             NativeAudio.shared.discSoundsOn = value
-                            if value { NativeAudio.shared.disc(.loading) }
+                            if value { NativeAudio.shared.disc(.menuReturn) }
                             VoiceStudio.shared.speak("Disc loading sounds \(value ? "on" : "off"). Spoken loading progress stays on.", character: "Parallel Charlie", interrupt: true)
                         }
                     HStack {
@@ -1230,7 +1377,7 @@ struct SettingsView: View {
                     Button("Test major door seek") { NativeAudio.shared.disc(.majorDoor) }
                     Button("Test cutscene transition") { NativeAudio.shared.disc(.cutscene) }
                     Button("Test menu return") { NativeAudio.shared.disc(.menuReturn) }
-                    Text("Music keeps playing underneath whilst the disc loads. Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav, logo_liferocks.wav or logo_museai.wav in Import files to override.")
+                    Text("Music keeps playing underneath whilst the disc loads. Test buttons play at the chosen pace, so Authentic tests really take their time. Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav, logo_liferocks.wav or logo_museai.wav in Import files to override; imported sounds loop across the whole load.")
                         .font(.footnote)
                 }
                 Section("Input — touch, keyboard, DualSense") {
@@ -1259,7 +1406,14 @@ struct SettingsView: View {
                     }
                 }
                 Section("Fallback") {
-                    Button("Open HTML fallback game") { showingHTML = true }
+                    Button("Open HTML fallback game") {
+                        if loader.rejectIfLoading(source: "HTML fallback") { return }
+                        loader.run(moment: .loading,
+                                   label: "Loading HTML fallback game.",
+                                   authenticDuration: 4.0) {
+                            showingHTML = true
+                        }
+                    }
                 }
             }
             .navigationTitle("Settings")

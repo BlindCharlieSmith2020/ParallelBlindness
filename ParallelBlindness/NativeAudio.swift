@@ -1,5 +1,122 @@
 import AVFoundation
+import Combine
 import Foundation
+
+/// How long every load takes. Charlie's rule: every load should be
+/// as slow as a PS1 — Authentic is the default. Fast is quarter
+/// time; Instant skips the wait but keeps spoken feedback.
+enum LoadingPace: String, CaseIterable {
+    case authentic = "Authentic PS1"
+    case fast = "Fast"
+    case instant = "Instant"
+    var scale: Double {
+        switch self {
+        case .authentic: return 1.0
+        case .fast: return 0.25
+        case .instant: return 0.0
+        }
+    }
+    var spoken: String {
+        switch self {
+        case .authentic: return "Authentic PS1 loading. Every load takes its proper disc time, with disc sounds, spoken progress and music playing underneath."
+        case .fast: return "Fast loading. Quarter of the authentic disc time."
+        case .instant: return "Instant loading. No waiting, spoken feedback only."
+        }
+    }
+}
+
+/// Central disc loader: every transition — boot, game, chapter,
+/// save slot, every door, cutscene, battle, menu and sheet — goes
+/// through here, so every load really lasts its PS1 duration.
+/// Disc seek/read sounds repeat across the whole wait, progress is
+/// spoken at each stage, music keeps playing underneath with no
+/// ducking, and the completion (the actual transition) only runs
+/// when the load finishes. Input during a load is rejected loudly
+/// with the current percent, never silently swallowed.
+final class DiscLoader: ObservableObject {
+    static let shared = DiscLoader()
+    @Published private(set) var isLoading = false
+    @Published private(set) var text = ""
+    @Published private(set) var percent = 0
+    private var token = 0
+    private init() {}
+
+    /// True (and loudly spoken) when a load is already running.
+    @discardableResult
+    func rejectIfLoading(source: String) -> Bool {
+        guard isLoading else { return false }
+        let message = "\(source) received. Still loading, \(percent) percent. \(text) Music keeps playing; please wait for the disc."
+        NativeAudio.shared.earcon("object")
+        Haptics.play("button")
+        VoiceStudio.shared.speak(message, character: "Parallel Charlie", interrupt: true)
+        return true
+    }
+
+    func run(moment: NativeAudio.DiscMoment, label: String,
+             authenticDuration: Double? = nil,
+             completion: @escaping () -> Void) {
+        if rejectIfLoading(source: label) { return }
+        let audio = NativeAudio.shared
+        let duration = (authenticDuration ?? audio.authenticDuration(moment)) * audio.loadingPace.scale
+        token += 1
+        let myToken = token
+        // Music first and underneath the whole load — no ducking.
+        audio.keepMusicPlaying()
+        guard duration > 0.05 else {
+            // Instant: no wait, but still spoken feedback + music.
+            isLoading = false
+            percent = 100
+            text = "Loaded instantly. \(label)"
+            VoiceStudio.shared.speak(text, character: "Parallel Charlie", interrupt: true)
+            audio.keepMusicPlaying()
+            DispatchQueue.main.async { completion() }
+            return
+        }
+        isLoading = true
+        percent = 0
+        audio.disc(moment, span: duration)
+        let stages: [(Double, String)] = duration >= 4
+            ? [(0, "Disc spinning up"), (0.25, "Laser seeking across the disc"),
+               (0.5, "Reading the disc"), (0.75, "Laser seeking again, nearly there")]
+            : [(0, "Disc spinning up"), (0.5, "Laser seeking, reading the disc")]
+        for (fraction, phrase) in stages {
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration * fraction) { [weak self] in
+                guard let self, self.token == myToken, self.isLoading else { return }
+                self.percent = Int(fraction * 100)
+                self.text = "Loading, \(self.percent) percent. \(label) \(phrase). Music playing underneath."
+                Haptics.play("button")
+                audio.keepMusicPlaying()
+                VoiceStudio.shared.speak(self.text, character: "Parallel Charlie", interrupt: true)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.token == myToken else { return }
+            self.percent = 100
+            self.text = "Loaded, 100 percent. \(label)"
+            Haptics.play("success")
+            audio.keepMusicPlaying()
+            VoiceStudio.shared.speak(self.text, character: "Parallel Charlie", interrupt: true)
+            // Let the 100 percent announcement land before the
+            // transition speaks its own content.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                guard let self, self.token == myToken else { return }
+                self.isLoading = false
+                self.text = ""
+                completion()
+            }
+        }
+    }
+
+    func cancel() {
+        token += 1
+        isLoading = false
+        text = ""
+        percent = 0
+        NativeAudio.shared.stopDiscLoading()
+        NativeAudio.shared.keepMusicPlaying()
+    }
+}
+
 
 /// Native audio engine: generated footsteps/earcons, continuous Manamon
 /// cardinal wall sonar, land/water sonar, door beacons and CC0 music.
@@ -96,6 +213,36 @@ final class NativeAudio {
         set { UserDefaults.standard.set(Double(newValue), forKey: "discVolume") }
     }
     private var discPlayers: [AVAudioPlayer] = []
+    private var discToken = 0
+    /// Loading pace, persisted; Authentic PS1 by default.
+    var loadingPace: LoadingPace {
+        get { LoadingPace(rawValue: UserDefaults.standard.string(forKey: "discLoadingPace") ?? "") ?? .authentic }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "discLoadingPace") }
+    }
+    /// Authentic PS1 duration for each load moment, before pace
+    /// scaling: a 2x CD drive reading a new area takes seconds,
+    /// not milliseconds. Boot logo longest, chapter/game next,
+    /// doors and cutscenes in between, menus shortest — but every
+    /// load is a real disc load.
+    func authenticDuration(_ moment: DiscMoment) -> Double {
+        switch moment {
+        case .bootLogo: return 6.0
+        case .boot: return 5.0
+        case .loading: return 8.0
+        case .majorDoor: return 4.5
+        case .cutscene: return 5.5
+        case .menuReturn: return 2.5
+        }
+    }
+    func loadDuration(_ moment: DiscMoment) -> Double {
+        authenticDuration(moment) * loadingPace.scale
+    }
+    /// Stop any stretched disc sequence (Skip boot / cancelled load).
+    func stopDiscLoading() {
+        discToken += 1
+        discPlayers.forEach { $0.stop() }
+        discPlayers.removeAll()
+    }
     var footstepVolume: Float = 0.9
     private var stepParity = false
 
@@ -470,16 +617,27 @@ final class NativeAudio {
     /// up, laser seeks, then a soft original two-note settle (not any
     /// console jingle). Loading/door/cutscene are shorter seeks with
     /// read chatter; menu return is a quick seek home.
-    func disc(_ moment: DiscMoment) {
-        // Charlie's rule: music keeps playing whilst it's loading.
-        // Disc sounds layer over the music at full music volume —
-        // no ducking, no stopping — at boot, loading, major doors,
-        // cutscenes and menu return alike.
+    func disc(_ moment: DiscMoment, span: Double? = nil) {
+        // Charlie's rule: music keeps playing whilst it's loading,
+        // and every load is as slow as a PS1. Disc sounds layer
+        // over the music at full music volume — no ducking, no
+        // stopping — and seek/read bursts repeat across the whole
+        // span so the disc is heard working until the load ends.
         activateSession()
+        let duration = span ?? loadDuration(moment)
+        discToken += 1
+        let myToken = discToken
         guard discSoundsOn, discVolume > 0 else { keepMusicPlaying(); return }
         if let url = importedDiscURL(moment.importName),
            let player = try? AVAudioPlayer(contentsOf: url) {
             player.volume = discVolume
+            if duration > 0.05, player.duration > 0.05 {
+                player.numberOfLoops = max(0, Int(ceil(duration / player.duration)) - 1)
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+                    guard let self, self.discToken == myToken else { return }
+                    player.stop()
+                }
+            }
             player.play()
             discPlayers.append(player)
             if discPlayers.count > 6 { discPlayers.removeFirst().stop() }
@@ -527,6 +685,44 @@ final class NativeAudio {
             discSeeks(count: 3, startDelay: 0, spacing: 0.12, gain: 0.13)
             discNoise(seconds: 0.4, gain: 0.09, delay: 0.1, sweepFrom: 2600, sweepTo: 1400, tremolo: 18)
             playTone(freq: 494, seconds: 0.3, gain: 0.12 * discVolume, delay: 0.55)
+        }
+        // Stretch: repeated laser seeks and read chatter across the
+        // whole authentic span, then a settle at the end, so a long
+        // load never falls silent after the first seek.
+        if duration > 2.2 {
+            var offset = 1.7
+            var cycle = 0
+            while offset < duration - 0.8 {
+                let at = offset
+                let panCycle = cycle
+                DispatchQueue.main.asyncAfter(deadline: .now() + at) { [weak self] in
+                    guard let self, self.discToken == myToken,
+                          self.discSoundsOn, self.discVolume > 0 else { return }
+                    self.discSeeks(count: 4, startDelay: 0, spacing: 0.15, gain: 0.14)
+                    self.discNoise(seconds: 0.7, gain: 0.10, delay: 0.2,
+                                   sweepFrom: panCycle % 2 == 0 ? 1500 : 4200,
+                                   sweepTo: panCycle % 2 == 0 ? 4400 : 1600, tremolo: 15)
+                    self.discNoise(seconds: 0.4, gain: 0.08, delay: 0.95,
+                                   sweepFrom: 3800, sweepTo: 1700, tremolo: 23)
+                    self.keepMusicPlaying()
+                }
+                offset += 1.7
+                cycle += 1
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.1, duration - 0.55)) { [weak self] in
+                guard let self, self.discToken == myToken,
+                      self.discSoundsOn, self.discVolume > 0 else { return }
+                if moment == .bootLogo {
+                    for (i, freq) in [293.66, 369.99, 440.0, 587.33].enumerated() {
+                        self.playTone(freq: freq, seconds: 1.0, gain: 0.15 * self.discVolume,
+                                      delay: Double(i) * 0.18)
+                    }
+                } else {
+                    self.playTone(freq: 523, seconds: 0.35, gain: 0.13 * self.discVolume)
+                    self.playTone(freq: 784, seconds: 0.5, gain: 0.11 * self.discVolume, delay: 0.22)
+                }
+                self.keepMusicPlaying()
+            }
         }
         // Disc is already sounding; now guarantee music underneath it.
         keepMusicPlaying()
