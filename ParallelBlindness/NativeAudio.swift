@@ -9,6 +9,11 @@ final class NativeAudio {
     static let shared = NativeAudio()
 
     private var engine: AVAudioEngine?
+    /// Single format for every engine connection and scheduled buffer.
+    /// Scheduling a mono 44.1 kHz buffer into a stereo engine graph raises
+    /// `_outputFormat.channelCount == buffer.format.channelCount` in
+    /// AVFAudio (uncatchable), notably inside LiveContainer.
+    private var engineFormat: AVAudioFormat?
     private var started = false
     private var engineUnavailable = false
     private var fallbackLoopPlayers: [String: AVAudioPlayer] = [:]
@@ -66,7 +71,12 @@ final class NativeAudio {
         let candidate = AVAudioEngine()
         let output = candidate.outputNode
         let outputFormat = output.outputFormat(forBus: 0)
-        guard outputFormat.sampleRate > 0, outputFormat.channelCount > 0 else {
+        let mixerFormat = candidate.mainMixerNode.outputFormat(forBus: 0)
+        let rate = mixerFormat.sampleRate > 0 ? mixerFormat.sampleRate : outputFormat.sampleRate
+        let channels = mixerFormat.channelCount > 0 ? mixerFormat.channelCount : outputFormat.channelCount
+        guard rate > 0, channels > 0,
+              let graphFormat = AVAudioFormat(standardFormatWithSampleRate: rate,
+                                              channels: min(channels, 2)) else {
             engineUnavailable = true
             return
         }
@@ -77,18 +87,20 @@ final class NativeAudio {
         let anchorMixer = AVAudioMixerNode()
         candidate.attach(anchorPlayer)
         candidate.attach(anchorMixer)
-        candidate.connect(anchorPlayer, to: anchorMixer, format: nil)
-        candidate.connect(anchorMixer, to: candidate.mainMixerNode, format: nil)
+        candidate.connect(anchorPlayer, to: anchorMixer, format: graphFormat)
+        candidate.connect(anchorMixer, to: candidate.mainMixerNode, format: graphFormat)
         _ = candidate.mainMixerNode // auto-connected to output; do not reconnect
         anchorMixer.outputVolume = 0
         candidate.prepare()
         do {
             try candidate.start()
             engine = candidate
+            engineFormat = graphFormat
             started = true
         } catch {
             candidate.stop()
             engine = nil
+            engineFormat = nil
             started = false
             engineUnavailable = true
         }
@@ -142,17 +154,38 @@ final class NativeAudio {
         if fallbackLoopPlayers[name]?.isPlaying != true { fallbackLoopPlayers[name]?.play() }
     }
 
+    /// Format buffers must use: the engine graph format when running,
+    /// otherwise mono 44.1 kHz for AVAudioPlayer WAV fallback.
+    private var bufferFormat: AVAudioFormat {
+        engineFormat ?? AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+    }
+
     private func makeBuffer(seconds: Double, fill: (Int, Double) -> Float) -> AVAudioPCMBuffer? {
-        let rate = 44100.0
+        let format = bufferFormat
+        let rate = format.sampleRate
         let frames = AVAudioFrameCount(seconds * rate)
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+        guard frames > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
               let data = buffer.floatChannelData else { return nil }
         buffer.frameLength = frames
         for i in 0..<Int(frames) {
-            data[0][i] = fill(i, Double(i) / rate)
+            let sample = fill(i, Double(i) / rate)
+            for channel in 0..<Int(format.channelCount) {
+                data[channel][i] = sample
+            }
         }
         return buffer
+    }
+
+    /// AVFAudio asserts (uncatchably) if a scheduled buffer's format does
+    /// not match the player node's output format, so validate first and
+    /// fall back to AVAudioPlayer instead of ever scheduling a mismatch.
+    private func formatMatchesEngine(_ buffer: AVAudioPCMBuffer) -> Bool {
+        guard let engineFormat else { return false }
+        return buffer.format.sampleRate == engineFormat.sampleRate
+            && buffer.format.channelCount == engineFormat.channelCount
+            && buffer.format.commonFormat == engineFormat.commonFormat
+            && buffer.format.isInterleaved == engineFormat.isInterleaved
     }
 
     /// Seamless loop buffer: duration is an exact integer number of
@@ -166,7 +199,7 @@ final class NativeAudio {
         let effectiveWobble = wobble > 0 ? wobbleCycles / loopSeconds : 0
         var seed: UInt32 = UInt32(freq * 100) &+ 12345
         var noiseSamples: [Float] = []
-        let frameCount = Int(loopSeconds * 44100)
+        let frameCount = Int(loopSeconds * bufferFormat.sampleRate)
         for _ in 0..<frameCount {
             seed = seed &* 1664525 &+ 1013904223
             noiseSamples.append(Float(seed % 2000) / 1000.0 - 1.0)
@@ -218,19 +251,28 @@ final class NativeAudio {
     }
 
     private func setLoop(name: String, freq: Double, pan: Float, wobble: Double, gain: Float, seconds: Double) {
-        guard let engine, started else { fallbackLoop(name: name, freq: freq, pan: pan, wobble: wobble, gain: gain, seconds: seconds); return }
+        // Charlie's imported sonar WAVs keep their own format via
+        // AVAudioPlayer; never force them into the engine graph.
+        if importedSonarURL(name) != nil {
+            fallbackLoop(name: name, freq: freq, pan: pan, wobble: wobble, gain: gain, seconds: seconds)
+            return
+        }
+        guard let engine, started, let engineFormat else { fallbackLoop(name: name, freq: freq, pan: pan, wobble: wobble, gain: gain, seconds: seconds); return }
         if sonarPlayers[name] == nil {
             let player = AVAudioPlayerNode()
             let mixer = AVAudioMixerNode()
             engine.attach(player)
             engine.attach(mixer)
-            engine.connect(player, to: mixer, format: nil)
-            engine.connect(mixer, to: engine.mainMixerNode, format: nil)
+            engine.connect(player, to: mixer, format: engineFormat)
+            engine.connect(mixer, to: engine.mainMixerNode, format: engineFormat)
             player.pan = pan
             sonarPlayers[name] = player
             sonarGains[name] = mixer
-            if let buf = toneBuffer(freq: freq, seconds: seconds, wobble: wobble, noiseMix: name == "land" ? 0.9 : 0.25) {
+            if let buf = toneBuffer(freq: freq, seconds: seconds, wobble: wobble, noiseMix: name == "land" ? 0.9 : 0.25),
+               formatMatchesEngine(buf) {
                 player.scheduleBuffer(buf, at: nil, options: [.loops], completionHandler: nil)
+            } else {
+                fallbackLoop(name: name, freq: freq, pan: pan, wobble: wobble, gain: gain, seconds: seconds)
             }
             player.play()
         }
@@ -245,7 +287,7 @@ final class NativeAudio {
     func playTone(freq: Double, seconds: Double = 0.18, gain: Float = 0.25, pan: Float = 0, delay: Double = 0) {
         start()
         guard let buf = toneBuffer(freq: freq, seconds: seconds, wobble: 0, noiseMix: 0.05) else { return }
-        guard started, let engine else {
+        guard started, let engine, let engineFormat, formatMatchesEngine(buf) else {
             activateSession()
             guard let data = wavData(from: buf), let fallback = try? AVAudioPlayer(data: data) else { return }
             fallback.volume = gain; fallback.pan = pan; fallback.prepareToPlay()
@@ -257,7 +299,7 @@ final class NativeAudio {
         }
         let player = AVAudioPlayerNode()
         engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: nil)
+        engine.connect(player, to: engine.mainMixerNode, format: engineFormat)
         player.pan = pan
         player.volume = gain
         effectPlayers.append(player)
