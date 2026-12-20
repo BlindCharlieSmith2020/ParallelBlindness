@@ -90,6 +90,8 @@ enum ChapterBuilder {
                          objects: [("Eeffoc mug", "Exactly the right temperature. Sanity, served warm.", "Eeffoc Mug")],
                          doors: [(3, "portal back to back yard")], heal: true),
                 ])
+    }
+
     private static func chapter2() -> ChapterData {
         return ChapterData(number: 2, title: "Sunday Morning", keepsake: "Song 153 Keepsake Card",
                 quest: ["Wake with Parallel Charlie's hug", "Sit beside him for the day's text",
@@ -114,6 +116,8 @@ enum ChapterBuilder {
                          objects: [("Watchtower magazine", "Trust in Jehovah with all your heart, Proverbs 3:5-6. Both Charlies answer.", "")],
                          doors: [(2, "foyer")], chest: true),
                 ])
+    }
+
     private static func chapter3() -> ChapterData {
         return ChapterData(number: 3, title: "Twice the Awesomeness", keepsake: "Web Swing Ribbon",
                 quest: ["Meet Michael at home", "Show Michael the portal", "Ride in the Eclipse Cross PHEV",
@@ -146,6 +150,8 @@ enum ChapterBuilder {
                          objects: [("Roundabout bars", "A childhood fright remembered, and a new ending in laughter. Bounce into a hug.", "")],
                          doors: [(4, "web swing")]),
                 ])
+    }
+
     private static func chapter4() -> ChapterData {
         return ChapterData(number: 4, title: "A Gift from the Parallel Bank Account", keepsake: "Parallel Bank Coin",
                 quest: ["Ride with Aunty Treena", "Enter Kingdom Hall", "Shop in the supermarket",
@@ -175,6 +181,8 @@ enum ChapterBuilder {
                          objects: [("Apple Watch 12", "150000000 percent excited does not cover it.", "")],
                          doors: [(4, "Noel Leeming")], heal: true),
                 ])
+    }
+
     private static func chapter5() -> ChapterData {
         return ChapterData(number: 5, title: "iOS 29.1, Build 27B643", keepsake: "Soundfont Chip",
                 quest: ["Give Parallel Charlie the 3-in-1 charger", "Borrow the iPhone",
@@ -192,6 +200,8 @@ enum ChapterBuilder {
                          npcs: [("Parallel Charlie", "Rotor everywhere, wall-hum maps, soundfont voices, hug-o'clock. VoiceOver back first.")],
                          doors: [(1, "kitchen")], chest: true),
                 ])
+    }
+
     private static func chapter6() -> ChapterData {
         return ChapterData(number: 6, title: "Morning and Night, Lined on the Shelves", keepsake: "Medication Checklist Star",
                 quest: ["Morning bottles on shelves", "Kitchen table with Treena", "Day in the lounge",
@@ -211,6 +221,8 @@ enum ChapterBuilder {
                          npcs: [("Parallel Charlie", "Night bottles done. Hug, then sleep, Charlie.")],
                          doors: [(2, "lounge")]),
                 ])
+    }
+
     private static func chapter7() -> ChapterData {
         return ChapterData(number: 7, title: "The Three Sicklings", keepsake: "Three Sicklings Spoon",
                 quest: ["Hallway of three bedroom doors", "Wait kindly outside Basil's bathroom door",
@@ -230,6 +242,8 @@ enum ChapterBuilder {
                                 ("Uncle Basil", "Sicklings, but make it breakfast.")],
                          doors: [(2, "Treena's door")], heal: true, chest: true),
                 ])
+    }
+
     private static func chapter8() -> ChapterData {
         return ChapterData(number: 8, title: "Bodies Will Be Bodies — The Queue at Woolworths", keepsake: "Eeffoc Mug",
                 quest: ["Kitchen breakfast", "Toilet break, dignified", "Enter Woolworths separately",
@@ -260,6 +274,8 @@ enum ChapterBuilder {
                          objects: [("Blankets and water", "Eeffoc only if wanted. Terrible jokes at low volume.", "Warm Blanket")],
                          doors: [(4, "outside")], heal: true, chest: true),
                 ])
+    }
+
     private static func chapter9() -> ChapterData {
         return ChapterData(number: 9, title: "Every Three Weeks — Hugs Through It", keepsake: "Three-Week Hug Badge",
                 quest: ["Calendar and shelves", "District nurse arrives", "Hug through both changes",
@@ -286,6 +302,8 @@ enum ChapterBuilder {
                          objects: [("Letter", "Never sent, never wasted. Welcome home is coming.", "")],
                          doors: [(3, "kitchen")]),
                 ])
+    }
+
     private static func chapter10() -> ChapterData {
         return ChapterData(number: 10, title: "A Drip of Wine — Juniper Says Get Help", keepsake: "Juniper Helper Badge",
                 quest: ["Treena's accident", "Ask Juniper", "Call and get help promptly",
@@ -309,6 +327,8 @@ enum ChapterBuilder {
                                 ("Juniper", "Any time. Getting help was exactly right.")],
                          doors: [(2, "lounge")], chest: true),
                 ])
+
+    }
 
     private static func generated(_ n: Int) -> ChapterData {
         let entry = ChapterCatalogue.entry(n)
