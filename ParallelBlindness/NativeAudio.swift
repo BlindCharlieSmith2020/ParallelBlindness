@@ -8,8 +8,11 @@ import Foundation
 final class NativeAudio {
     static let shared = NativeAudio()
 
-    private let engine = AVAudioEngine()
+    private var engine: AVAudioEngine?
     private var started = false
+    private var engineUnavailable = false
+    private var fallbackLoopPlayers: [String: AVAudioPlayer] = [:]
+    private var fallbackEffectPlayers: [AVAudioPlayer] = []
     private var sonarPlayers: [String: AVAudioPlayerNode] = [:]
     private var sonarGains: [String: AVAudioMixerNode] = [:]
     private var effectPlayers: [AVAudioPlayerNode] = []
@@ -19,6 +22,7 @@ final class NativeAudio {
 
     /// Play a bundled CC0 sound by name (see CC0-SOUNDS-LICENCE-LOG.md).
     func playCC0(_ name: String, volume: Float = 1.0) {
+        activateSession()
         guard let data = SoundData.data(name),
               let player = try? AVAudioPlayer(data: data) else { return }
         player.volume = soundVolume * volume
@@ -35,17 +39,107 @@ final class NativeAudio {
 
     private init() {}
 
-    func start() {
-        if started { return }
+    /// Activate the shared session without ever touching an audio graph.
+    /// Speech, music and CC0 sounds use AVAudioPlayer/AVSpeechSynthesizer
+    /// and remain available even if AVAudioEngine cannot start (notably
+    /// inside LiveContainer, where an engine with no connected graph
+    /// raises an uncatchable AVFAudio exception).
+    @discardableResult
+    func activateSession() -> Bool {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-        try? session.setActive(true)
         do {
-            try engine.start()
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Lazily build and start the engine only after a complete graph is
+    /// connected to a valid output node. Never call engine.start() on an
+    /// empty graph: AVFAudio raises inputNode/outputNode nil as an ObjC
+    /// exception, which Swift do/catch cannot recover from.
+    func start() {
+        if started || engineUnavailable { return }
+        guard activateSession() else { engineUnavailable = true; return }
+        let candidate = AVAudioEngine()
+        let output = candidate.outputNode
+        let outputFormat = output.outputFormat(forBus: 0)
+        guard outputFormat.sampleRate > 0, outputFormat.channelCount > 0 else {
+            engineUnavailable = true
+            return
+        }
+        // Anchor graph: silent player -> mixer -> main mixer -> output.
+        // Accessing/connecting mainMixerNode before start guarantees both
+        // sides of the graph exist when AVFAudio validates it.
+        let anchorPlayer = AVAudioPlayerNode()
+        let anchorMixer = AVAudioMixerNode()
+        candidate.attach(anchorPlayer)
+        candidate.attach(anchorMixer)
+        candidate.connect(anchorPlayer, to: anchorMixer, format: nil)
+        candidate.connect(anchorMixer, to: candidate.mainMixerNode, format: nil)
+        _ = candidate.mainMixerNode // auto-connected to output; do not reconnect
+        anchorMixer.outputVolume = 0
+        candidate.prepare()
+        do {
+            try candidate.start()
+            engine = candidate
             started = true
         } catch {
+            candidate.stop()
+            engine = nil
             started = false
+            engineUnavailable = true
         }
+    }
+
+    var audioStatus: String {
+        if started { return "Native audio engine running." }
+        if engineUnavailable { return "Audio engine unavailable; using fallback players for tones, sonar, music and voices." }
+        return "Audio will start when first needed."
+    }
+
+    /// Encode a mono float buffer as WAV data for AVAudioPlayer fallback.
+    private func wavData(from buffer: AVAudioPCMBuffer) -> Data? {
+        guard let channels = buffer.floatChannelData else { return nil }
+        let frames = Int(buffer.frameLength)
+        let rate = Int(buffer.format.sampleRate)
+        var data = Data()
+        func append32(_ v: UInt32) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 4)) }
+        func append16(_ v: UInt16) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 2)) }
+        data.append(Data("RIFF".utf8)); append32(UInt32(36 + frames * 2)); data.append(Data("WAVEfmt ".utf8))
+        append32(16); append16(1); append16(1); append32(UInt32(rate)); append32(UInt32(rate * 2)); append16(2); append16(16)
+        data.append(Data("data".utf8)); append32(UInt32(frames * 2))
+        for i in 0..<frames {
+            let clamped = max(-1.0, min(1.0, channels[0][i]))
+            append16(UInt16(bitPattern: Int16(clamped * 32767)))
+        }
+        return data
+    }
+
+    private func fallbackLoop(name: String, freq: Double, pan: Float, wobble: Double, gain: Float, seconds: Double) {
+        activateSession()
+        if fallbackLoopPlayers[name] == nil {
+            let player: AVAudioPlayer?
+            if let url = importedSonarURL(name) {
+                player = try? AVAudioPlayer(contentsOf: url)
+            } else if let buf = toneBuffer(freq: freq, seconds: seconds, wobble: wobble, noiseMix: name == "land" ? 0.9 : 0.25),
+                      let data = wavData(from: buf) {
+                player = try? AVAudioPlayer(data: data)
+            } else { player = nil }
+            guard let player else { return }
+            player.numberOfLoops = -1
+            player.pan = pan
+            player.volume = gain
+            player.prepareToPlay()
+            player.play()
+            fallbackLoopPlayers[name] = player
+            return
+        }
+        fallbackLoopPlayers[name]?.pan = pan
+        fallbackLoopPlayers[name]?.volume = gain
+        if fallbackLoopPlayers[name]?.isPlaying != true { fallbackLoopPlayers[name]?.play() }
     }
 
     private func makeBuffer(seconds: Double, fill: (Int, Double) -> Float) -> AVAudioPCMBuffer? {
@@ -103,7 +197,6 @@ final class NativeAudio {
     func updateSonar(north: Int, east: Int, south: Int, west: Int,
                      surface: String, range: Int, enabled: Bool) {
         start()
-        guard started else { return }
         let specs: [(String, Double, Float, Double, Int)] = [
             ("wall_north", 220.0, 0.0, 5.6, north),
             ("wall_south", 146.83, 0.0, 3.8, south),
@@ -113,15 +206,19 @@ final class NativeAudio {
         for (name, freq, pan, wobble, dist) in specs {
             let gain: Float = (enabled && dist <= range)
                 ? sonarVolume * 0.16 / pow(Float(max(1, dist)), 0.8) : 0
-            setLoop(name: name, freq: freq, pan: pan, wobble: wobble, gain: gain, seconds: 2.0)
+            if started { setLoop(name: name, freq: freq, pan: pan, wobble: wobble, gain: gain, seconds: 2.0) }
+            else { fallbackLoop(name: name, freq: freq, pan: pan, wobble: wobble, gain: gain, seconds: 2.0) }
         }
         let landGain: Float = enabled && ["grass", "bark chips", "concrete"].contains(surface) ? sonarVolume * 0.05 : 0
-        setLoop(name: "land", freq: 10200, pan: 0, wobble: 2.0, gain: landGain, seconds: 1.0)
+        if started { setLoop(name: "land", freq: 10200, pan: 0, wobble: 2.0, gain: landGain, seconds: 1.0) }
+        else { fallbackLoop(name: "land", freq: 10200, pan: 0, wobble: 2.0, gain: landGain, seconds: 1.0) }
         let waterGain: Float = enabled && surface == "water" ? sonarVolume * 0.09 : 0
-        setLoop(name: "water", freq: 1200, pan: 0, wobble: 3.0, gain: waterGain, seconds: 3.0)
+        if started { setLoop(name: "water", freq: 1200, pan: 0, wobble: 3.0, gain: waterGain, seconds: 3.0) }
+        else { fallbackLoop(name: "water", freq: 1200, pan: 0, wobble: 3.0, gain: waterGain, seconds: 3.0) }
     }
 
     private func setLoop(name: String, freq: Double, pan: Float, wobble: Double, gain: Float, seconds: Double) {
+        guard let engine, started else { fallbackLoop(name: name, freq: freq, pan: pan, wobble: wobble, gain: gain, seconds: seconds); return }
         if sonarPlayers[name] == nil {
             let player = AVAudioPlayerNode()
             let mixer = AVAudioMixerNode()
@@ -142,11 +239,22 @@ final class NativeAudio {
 
     func stopSonar() {
         for (_, mixer) in sonarGains { mixer.outputVolume = 0 }
+        for (_, player) in fallbackLoopPlayers { player.volume = 0 }
     }
 
     func playTone(freq: Double, seconds: Double = 0.18, gain: Float = 0.25, pan: Float = 0, delay: Double = 0) {
         start()
-        guard started, let buf = toneBuffer(freq: freq, seconds: seconds, wobble: 0, noiseMix: 0.05) else { return }
+        guard let buf = toneBuffer(freq: freq, seconds: seconds, wobble: 0, noiseMix: 0.05) else { return }
+        guard started, let engine else {
+            activateSession()
+            guard let data = wavData(from: buf), let fallback = try? AVAudioPlayer(data: data) else { return }
+            fallback.volume = gain; fallback.pan = pan; fallback.prepareToPlay()
+            fallbackEffectPlayers.append(fallback)
+            if fallbackEffectPlayers.count > 24 { fallbackEffectPlayers.removeFirst().stop() }
+            if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { fallback.play() } }
+            else { fallback.play() }
+            return
+        }
         let player = AVAudioPlayerNode()
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: nil)
@@ -231,6 +339,7 @@ final class NativeAudio {
     /// CC0 music themes bundled as MP3 resources. No ducking: Charlie
     /// adjusts volume/mute in settings.
     func playMusic(theme: String) {
+        activateSession()
         if theme == currentMusic && musicPlayer?.isPlaying == true { return }
         guard let data = MusicData.data(theme) else { return }
         do {

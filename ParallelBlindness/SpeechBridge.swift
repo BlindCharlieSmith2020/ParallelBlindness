@@ -15,14 +15,16 @@ final class SpeechBridge: NSObject, ObservableObject {
     override init() {
         super.init()
         synthesizer.delegate = self
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try? session.setActive(true)
+        // Do not activate an audio session at init: voices must work even
+        // if the game audio engine is unavailable (e.g. LiveContainer).
     }
 
     func speak(text: String, pitch: Double, rate: Double, volume: Double, voiceName: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])
+        try? session.setActive(true)
         let utterance = AVSpeechUtterance(string: trimmed)
         // Web pitch is centred on 1.0 (0 to 2); AVSpeech pitchMultiplier is 0.5 to 2.0.
         utterance.pitchMultiplier = Float(min(max(pitch, 0.5), 2.0))
