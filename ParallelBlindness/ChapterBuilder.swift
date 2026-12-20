@@ -92,6 +92,7 @@ enum ChapterBuilder {
                 ])
     }
 
+#if false
     private static func chapter2() -> ChapterData {
         return ChapterData(number: 2, title: "Sunday Morning", keepsake: "Song 153 Keepsake Card",
                 quest: ["Wake with Parallel Charlie's hug", "Sit beside him for the day's text",
@@ -330,6 +331,7 @@ enum ChapterBuilder {
 
     }
 
+#endif
     private static func generated(_ n: Int) -> ChapterData {
         let entry = ChapterCatalogue.entry(n)
         let act = entry.act
