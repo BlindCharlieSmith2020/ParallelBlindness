@@ -44,7 +44,7 @@ final class NativeAudio {
     /// sounds, jingles or samples are used or bundled. Charlie can
     /// override any stage with his own files in Documents/disc/
     /// (disc_boot.wav, disc_loading.wav, disc_door.wav,
-    /// disc_cutscene.wav, disc_menu.wav; wav/mp3/m4a/aiff).
+    /// disc_cutscene.wav, disc_menu.wav, disc_bootlogo.wav; wav/mp3/m4a/aiff).
     var discSoundsOn: Bool {
         get { UserDefaults.standard.object(forKey: "discSoundsOn") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "discSoundsOn") }
@@ -341,9 +341,10 @@ final class NativeAudio {
 
     // MARK: - PS1-style disc loading (original synthesis, no Sony sounds)
 
-    enum DiscMoment { case boot, loading, majorDoor, cutscene, menuReturn
+    enum DiscMoment { case bootLogo, boot, loading, majorDoor, cutscene, menuReturn
         var importName: String {
             switch self {
+            case .bootLogo: return "disc_bootlogo"
             case .boot: return "disc_boot"
             case .loading: return "disc_loading"
             case .majorDoor: return "disc_door"
@@ -409,6 +410,19 @@ final class NativeAudio {
             return
         }
         switch moment {
+        case .bootLogo:
+            // Unique first-screen boot: tray, spin-up, seeks, then an
+            // original portal-rings chime (D-F#-A-D shimmer). An homage
+            // to disc-console boots only: no Sony logo, jingle or sample.
+            discNoise(seconds: 0.6, gain: 0.20, delay: 0, sweepFrom: 800, sweepTo: 2800)
+            playTone(freq: 120, seconds: 0.14, gain: 0.32 * discVolume, delay: 0.6)
+            discNoise(seconds: 1.7, gain: 0.15, delay: 0.72, sweepFrom: 450, sweepTo: 5600, tremolo: 8)
+            discSeeks(count: 6, startDelay: 1.35, spacing: 0.17, gain: 0.15)
+            discNoise(seconds: 0.55, gain: 0.09, delay: 2.35, sweepFrom: 4400, sweepTo: 1700, tremolo: 23)
+            for (i, freq) in [293.66, 369.99, 440.0, 587.33].enumerated() {
+                playTone(freq: freq, seconds: 1.1, gain: 0.15 * discVolume, delay: 2.95 + Double(i) * 0.22)
+                playTone(freq: freq * 2, seconds: 0.7, gain: 0.05 * discVolume, delay: 2.95 + Double(i) * 0.22)
+            }
         case .boot:
             discNoise(seconds: 0.55, gain: 0.20, delay: 0, sweepFrom: 900, sweepTo: 2600) // tray slide
             playTone(freq: 140, seconds: 0.12, gain: 0.30 * discVolume, delay: 0.55)      // tray latch clunk

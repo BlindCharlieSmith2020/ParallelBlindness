@@ -16,8 +16,13 @@ struct ContentView: View {
     @State private var chatTopic = ""
     @State private var htmlStatus = "HTML fallback"
     @State private var started = false
+    @State private var booted = false
+    @State private var bootStage = "Disc tray open. Parallel Blindness disc ready."
 
     var body: some View {
+        if !booted {
+            bootView
+        } else {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -41,7 +46,7 @@ struct ContentView: View {
                         Button("Play with voices") {
                             started = true
                             NativeAudio.shared.start()
-                            NativeAudio.shared.disc(.boot)
+                            NativeAudio.shared.disc(.loading)
                             game.continueGame(playLoading: false)
                         }
                         .buttonStyle(.borderedProminent)
@@ -50,7 +55,7 @@ struct ContentView: View {
                             .buttonStyle(.bordered)
                         Button("New game chapter one") {
                             started = true
-                            NativeAudio.shared.disc(.boot)
+                            NativeAudio.shared.disc(.loading)
                             game.startChapter(1, playLoading: false)
                         }
                         .buttonStyle(.bordered)
@@ -138,6 +143,54 @@ struct ContentView: View {
                 }
             }
             .onAppear { imports.refresh() }
+        }
+        }
+    }
+
+    /// First screen: original disc-console boot homage. Two portal
+    /// rings and two Charlies, drawn in SwiftUI — no Sony logo, text
+    /// or sounds. Fully spoken for VoiceOver.
+    private var bootView: some View {
+        VStack(spacing: 22) {
+            Spacer()
+            ZStack {
+                Circle().stroke(LinearGradient(colors: [.purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 10)
+                    .frame(width: 170, height: 170).offset(x: -34)
+                Circle().stroke(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 10)
+                    .frame(width: 170, height: 170).offset(x: 34)
+                Circle().fill(Color.primary).frame(width: 26, height: 26).offset(x: -20, y: 6)
+                Circle().fill(Color.primary).frame(width: 26, height: 26).offset(x: 20, y: 6)
+            }
+            .accessibilityHidden(true)
+            Text("Parallel Blindness")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text("Twice the awesomeness, on one disc.")
+                .font(.headline)
+            Text(bootStage)
+                .accessibilityLabel("Boot status. \(bootStage)")
+            Button("Insert disc and boot") { bootDisc() }
+                .buttonStyle(.borderedProminent)
+                .accessibilityHint("Plays the original disc boot: tray closing, disc spinning up, laser seeking, and the Parallel Blindness chime. Then the main menu appears.")
+            Button("Skip boot") { booted = true }
+                .buttonStyle(.bordered)
+            Spacer()
+        }
+        .padding()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Parallel Blindness boot screen. Logo: two overlapping portal rings, one purple and blue, one orange and pink, with two Charlies side by side in the middle.")
+    }
+
+    private func bootDisc() {
+        NativeAudio.shared.start()
+        NativeAudio.shared.disc(.bootLogo)
+        bootStage = "Tray closing. Disc spinning up."
+        VoiceStudio.shared.speak("Parallel Blindness. Disc loading.", character: "Parallel Charlie")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { bootStage = "Laser seeking. Reading the disc." }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { bootStage = "Parallel Blindness." }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.4) {
+            booted = true
+            VoiceStudio.shared.speak("Parallel Blindness. Main menu. Play with voices, voice selections, or new game chapter one.", character: "Parallel Charlie")
         }
     }
 
@@ -468,12 +521,13 @@ struct SettingsView: View {
                                 NativeAudio.shared.discVolume = Float(value)
                             }
                     }
+                    Button("Test boot logo chime") { NativeAudio.shared.disc(.bootLogo) }
                     Button("Test disc boot") { NativeAudio.shared.disc(.boot) }
                     Button("Test disc loading") { NativeAudio.shared.disc(.loading) }
                     Button("Test major door seek") { NativeAudio.shared.disc(.majorDoor) }
                     Button("Test cutscene transition") { NativeAudio.shared.disc(.cutscene) }
                     Button("Test menu return") { NativeAudio.shared.disc(.menuReturn) }
-                    Text("Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav or disc_menu.wav in Import files to override.")
+                    Text("Original generated tray, spin-up, laser seek and read sounds — no Sony sounds. Import your own disc_boot.wav, disc_loading.wav, disc_door.wav, disc_cutscene.wav, disc_menu.wav or disc_bootlogo.wav in Import files to override.")
                         .font(.footnote)
                 }
                 Section("Haptics") {
