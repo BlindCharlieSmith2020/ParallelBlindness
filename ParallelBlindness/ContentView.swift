@@ -142,11 +142,11 @@ struct ContentView: View {
                                 onSwipe: { dir in startWalk(dir, source: "Swipe") },
                                 onSwipeEnded: { stopWalk(reason: "Finger lifted.") },
                                 onDoubleTap: { performInteract(source: "Double tap") },
-                                onSingleTap: { game.examine(); inputStatus = game.status },
+                                onSingleTap: { game.whereAmI(); inputStatus = game.status },
                                 onTwoFingerSwipe: { left in performTurn(left: left, source: "Two-finger swipe") }
                             )
                             .frame(height: 170)
-                            Text("Game area: swipe and keep your finger down to keep walking, lift to stop. Double tap interacts, single tap examines, two-finger swipe turns. Or hold a movement button below.")
+                            Text("Game area: swipe and keep your finger down to keep walking, lift to stop. Double tap interacts, single tap says where you are, two-finger swipe turns. Or hold a movement button below.")
                                 .font(.footnote)
                         }
                         movementPad
@@ -719,8 +719,8 @@ struct ContentView: View {
         case "h":
             if started { feedback("Keyboard H received. Encouraging."); game.encourage(); inputStatus = game.status }
             else { feedback("Keyboard H received. Press P to play first.") }
-        case "x":
-            if started { game.examine(); inputStatus = game.status }
+        case "x", "i":
+            if started { game.whereAmI(); inputStatus = game.status }
             else { feedback("Keyboard X received. Press P to play first.") }
         case "l":
             if started { game.listen(); inputStatus = game.status }
@@ -904,6 +904,9 @@ struct ContentView: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 10) {
+                Button("Where am I?") { game.whereAmI(); inputStatus = game.status }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityHint("Room, facing, surface, steps to each wall, what is ahead, nearest door, person and object. Keyboard X or I, DualSense L3, or single tap on the game area.")
                 Button("Talk") { performInteract(source: "Touch") }
                 Button("Encourage") {
                     feedback("Touch Encourage received.")
@@ -911,7 +914,7 @@ struct ContentView: View {
                     inputStatus = game.status
                 }
                 Button("Chat") { openChat(source: "Touch") }
-                Button("Examine") { game.examine(); inputStatus = game.status }
+                Button("Examine") { game.whereAmI(); inputStatus = game.status }
                 Button("Listen") { game.listen(); inputStatus = game.status }
                 Button("Scan") { _ = game.scan(); inputStatus = game.status }
                 Button("Complete chapter") { game.completeChapter(); inputStatus = game.status }
@@ -1011,7 +1014,7 @@ final class WalkSurfaceUIView: UIView {
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
         accessibilityLabel = "Game area"
-        accessibilityHint = "Direct touch. Swipe and keep your finger down to keep walking, lift to stop. Double tap interacts, single tap examines, two-finger swipe turns."
+        accessibilityHint = "Direct touch. Swipe and keep your finger down to keep walking, lift to stop. Double tap interacts, single tap says where you are, two-finger swipe turns."
         accessibilityTraits = [.allowsDirectInteraction]
         backgroundColor = UIColor.secondarySystemBackground
         layer.cornerRadius = 12
@@ -1130,7 +1133,7 @@ final class KeyCaptureUIView: UIView {
             UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow,
             UIKeyCommand.inputEscape,
             "w", "a", "s", "d", "q", "e", "f", "t", "p", "n", "v",
-            "m", "c", "g", "h", "x", "l", "r", "b", "\r", " ",
+            "m", "c", "g", "h", "x", "i", "l", "r", "b", "\r", " ",
         ]
         return keys.map {
             UIKeyCommand(input: $0, modifierFlags: [], action: #selector(handleKeyCommand(_:)))

@@ -747,9 +747,84 @@ final class NativeGame: ObservableObject {
         return bits.isEmpty ? "" : bits.joined(separator: ". ") + "."
     }
 
-    func examine() {
-        if DiscLoader.shared.rejectIfLoading(source: "Examine") { return }
-        announce("\(room.name). Surface \(room.surface). Facing \(facing.rawValue). \(wallSummary()) \(nearestSummary()) Quest: \(questText).")
+    func examine() { whereAmI() }
+
+    /// "Where am I?" — the locating readout Charlie asked for:
+    /// room, facing, surface, position between the walls, what is
+    /// directly ahead, and the nearest door, person and object with
+    /// steps and bearing. One press, no hunting: touch button,
+    /// single tap on the game area, keyboard X or I, DualSense L3.
+    func whereAmI() {
+        if DiscLoader.shared.rejectIfLoading(source: "Where am I") { return }
+        let r = room
+        let surface = surfaceAt(x, y)
+        let north = wallDistance(.north), east = wallDistance(.east)
+        let south = wallDistance(.south), west = wallDistance(.west)
+        func steps(_ d: Int) -> String { "\(d) step\(d == 1 ? "" : "s")" }
+        var parts: [String] = []
+        parts.append("You are in \(r.name), facing \(facing.rawValue), on \(surface).")
+        parts.append("Position: \(steps(x)) east of the west wall, \(steps(y)) south of the north wall, in a room \(max(0, r.width - 2)) steps wide and \(max(0, r.height - 2)) steps deep.")
+        parts.append("Walls: north \(steps(north)), east \(steps(east)), south \(steps(south)), west \(steps(west)).")
+        parts.append("Directly ahead: \(aheadText()).")
+        if let door = r.doors.min(by: { distance($0.x, $0.y) < distance($1.x, $1.y) }) {
+            parts.append("Nearest door: \(door.label), \(steps(distance(door.x, door.y))) \(bearing(door.x, door.y)).")
+        }
+        let people: [(name: String, x: Int, y: Int)] =
+            r.npcs.map { ($0.name, $0.x, $0.y) } + rosterHere().map { ($0.npc.name, $0.x, $0.y) }
+        if let person = people.min(by: { distance($0.x, $0.y) < distance($1.x, $1.y) }) {
+            parts.append("Nearest person: \(person.name), \(steps(distance(person.x, person.y))) \(bearing(person.x, person.y)).")
+        }
+        var things: [(name: String, x: Int, y: Int)] = r.objects.map { ($0.name, $0.x, $0.y) }
+        things += r.chests.map { ("Chest", $0.x, $0.y) }
+        things += currentBlocks().map { ($0.name, $0.x, $0.y) }
+        if let heal = r.healPoint { things.append(("Healing point", heal.x, heal.y)) }
+        if r.shop { things.append(("Shop counter", shopCounter.x, shopCounter.y)) }
+        if let thing = things.min(by: { distance($0.x, $0.y) < distance($1.x, $1.y) }) {
+            parts.append("Nearest thing: \(thing.name), \(steps(distance(thing.x, thing.y))) \(bearing(thing.x, thing.y)).")
+        }
+        if let hidden = hiddenTile() {
+            parts.append("Hidden treasure hum: \(steps(distance(hidden.x, hidden.y))) \(bearing(hidden.x, hidden.y)).")
+        }
+        parts.append("Quest: \(questText).")
+        audio.earcon("object")
+        Haptics.play("button")
+        announce(parts.joined(separator: " "))
+        refreshNavigationAudio()
+    }
+
+    /// What stands on the tile directly ahead, in words.
+    func aheadText() -> String {
+        let ax = x + facing.dx
+        let ay = y + facing.dy
+        let r = room
+        if let door = r.doors.first(where: { $0.x == ax && $0.y == ay }) {
+            return "door, \(door.label). Walk \(facing.rawValue) to go through"
+        }
+        if let npc = r.npcs.first(where: { $0.x == ax && $0.y == ay }) {
+            return "\(npc.name). Press Interact to talk"
+        }
+        if let entry = rosterHere().first(where: { $0.x == ax && $0.y == ay }) {
+            return "\(entry.npc.name), feeling \(entry.npc.mood). Press Encourage"
+        }
+        if r.chests.contains(where: { $0.x == ax && $0.y == ay }) {
+            return "a chest. Press Interact to open it"
+        }
+        if let object = r.objects.first(where: { $0.x == ax && $0.y == ay }) {
+            return object.name
+        }
+        if let heal = r.healPoint, heal.x == ax, heal.y == ay {
+            return "the healing point. Press Interact to rest"
+        }
+        if r.shop, ax == shopCounter.x, ay == shopCounter.y {
+            return "the shop counter"
+        }
+        if let block = currentBlocks().first(where: { $0.x == ax && $0.y == ay }) {
+            return "\(block.name), pushable"
+        }
+        if r.tile(ax, ay) == "#" {
+            return "a wall, \(wallMaterial())"
+        }
+        return "open \(surfaceAt(ax, ay)), \(wallDistance(facing)) steps to the \(facing.rawValue) wall"
     }
 
     func listen() {
