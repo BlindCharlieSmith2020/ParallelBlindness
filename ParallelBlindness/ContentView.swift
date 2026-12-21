@@ -38,6 +38,12 @@ struct ContentView: View {
     @State private var inputStatus = "Input ready. Touch, keyboard and controller listening."
     @State private var loadingText = ""
     @State private var inputStarted = false
+    /// Joyomon hold-to-walk: direction held by finger, button or
+    /// surface swipe; one stride every 0.46 seconds until release,
+    /// bump, door load, battle or sheet.
+    @State private var walkDirection: Direction?
+    @StateObject private var walkTicker = WalkTicker()
+    @State private var lastStepAt = Date.distantPast
     @AccessibilityFocusState private var accessibilityFocus: String?
 
     private var sheetOpen: Bool {
@@ -59,6 +65,19 @@ struct ContentView: View {
                 .accessibilityHidden(true)
         )
         .onAppear { startInput() }
+        .onChange(of: sheetOpen) { open in if open { stopWalk(reason: "Sheet open.") } }
+        .onChange(of: loader.isLoading) { loading in if loading { stopWalk(reason: "Disc loading.") } }
+        .onChange(of: game.battle != nil) { inBattle in if inBattle { stopWalk(reason: "Battle.") } }
+        .onReceive(walkTicker.$tick) { _ in
+            guard let direction = walkDirection else { return }
+            guard started, game.battle == nil, !sheetOpen, !loader.isLoading else {
+                stopWalk(reason: "Stopped.")
+                return
+            }
+            if !performMove(direction, source: "Walking") {
+                stopWalk(reason: "Stopped.")
+            }
+        }
         .onReceive(controller.$event) { event in
             if let event { handleController(event) }
         }
@@ -118,6 +137,18 @@ struct ContentView: View {
                     if let battle = game.battle {
                         battleView(battle)
                     } else {
+                        if started {
+                            WalkSurfaceView(
+                                onSwipe: { dir in startWalk(dir, source: "Swipe") },
+                                onSwipeEnded: { stopWalk(reason: "Finger lifted.") },
+                                onDoubleTap: { performInteract(source: "Double tap") },
+                                onSingleTap: { game.examine(); inputStatus = game.status },
+                                onTwoFingerSwipe: { left in performTurn(left: left, source: "Two-finger swipe") }
+                            )
+                            .frame(height: 170)
+                            Text("Game area: swipe and keep your finger down to keep walking, lift to stop. Double tap interacts, single tap examines, two-finger swipe turns. Or hold a movement button below.")
+                                .font(.footnote)
+                        }
                         movementPad
                         actionRow
                     }
@@ -132,7 +163,7 @@ struct ContentView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.large)
 
-                    Text("Keyboard: arrows or W A S D move, Q and E turn, Enter or F interact, V voices, M menu, C chapters, G settings, H encourage, X examine, L listen, R scan, Escape stops speech. DualSense: D-pad or left stick moves, right stick turns, Cross interacts, Circle back, Square encourage, Triangle voices, L1 and R1 turn, L2 listen, R2 scan, Create menu, Options settings.")
+                    Text("Walking is Joyomon-style: swipe on the game area and keep your finger down, or press and hold a movement button, to keep walking at a realistic stride; lift or release to stop. Ordinary steps are quiet — footsteps, sonar and beacons carry them. Keyboard: arrows or W A S D move, Q and E turn, Enter or F interact, V voices, M menu, C chapters, G settings, H encourage, X examine, L listen, R scan, Escape stops speech. DualSense: D-pad or left stick moves, right stick turns, Cross interacts, Circle back, Square encourage, Triangle voices, L1 and R1 turn, L2 listen, R2 scan, Create menu, Options settings.")
                         .font(.footnote)
                     Text(NativeAudio.shared.musicStatus)
                         .font(.footnote)
@@ -552,12 +583,50 @@ struct ContentView: View {
         Haptics.play("button")
     }
 
-    private func performMove(_ direction: Direction, source: String) {
-        if loader.rejectIfLoading(source: source) { inputStatus = loader.text; return }
+    @discardableResult
+    private func performMove(_ direction: Direction, source: String) -> Bool {
+        if loader.rejectIfLoading(source: source) { inputStatus = loader.text; return false }
+        // Realistic stride: held keys/buttons cannot outrun the
+        // 0.46-second Joyomon pace; a too-soon repeat still answers
+        // with a soft tick instead of silence.
+        let now = Date()
+        if now.timeIntervalSince(lastStepAt) < 0.40 {
+            NativeAudio.shared.playTone(freq: 520, seconds: 0.05, gain: 0.08)
+            return true
+        }
+        lastStepAt = now
         inputStatus = "\(source) \(direction.rawValue). Moving."
-        Haptics.play("button")
-        game.move(direction)
+        let moved = game.move(direction)
         inputStatus = game.status
+        return moved
+    }
+
+    /// Start Joyomon hold-to-walk: first stride immediately, then
+    /// one stride every 0.46 seconds while held. Stops on release,
+    /// bump, door/disc load, battle or sheet.
+    private func startWalk(_ direction: Direction, source: String) {
+        guard started, game.battle == nil, !sheetOpen else {
+            feedback("\(source) \(direction.rawValue) received. Press Play first.")
+            return
+        }
+        if loader.rejectIfLoading(source: source) { inputStatus = loader.text; return }
+        stopWalk(reason: "")
+        walkDirection = direction
+        inputStatus = "Walking \(direction.rawValue). Lift your finger to stop."
+        if !performMove(direction, source: source) {
+            stopWalk(reason: "Stopped.")
+            return
+        }
+        walkTicker.start()
+    }
+
+    private func stopWalk(reason: String) {
+        let wasWalking = walkDirection != nil
+        walkTicker.stop()
+        walkDirection = nil
+        if wasWalking, !reason.isEmpty {
+            inputStatus = "\(reason) \(game.status)"
+        }
     }
 
     private func performTurn(left: Bool, source: String) {
@@ -785,18 +854,48 @@ struct ContentView: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
-                Button("North") { performMove(.north, source: "Touch") }
-                Button("West") { performMove(.west, source: "Touch") }
+                walkButton(.north, label: "North")
+                walkButton(.west, label: "West")
                 Button("Interact") { performInteract(source: "Touch") }
                     .buttonStyle(.borderedProminent)
-                Button("East") { performMove(.east, source: "Touch") }
+                walkButton(.east, label: "East")
                 Button("Turn left") { performTurn(left: true, source: "Touch") }
-                Button("South") { performMove(.south, source: "Touch") }
+                walkButton(.south, label: "South")
                 Button("Turn right") { performTurn(left: false, source: "Touch") }
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
         }
+    }
+
+    /// Movement button that answers a VoiceOver double tap with one
+    /// stride and a press-and-hold (or the Walk continuously rotor
+    /// action) with Joyomon hold-to-walk until release/stop.
+    private func walkButton(_ direction: Direction, label: String) -> some View {
+        Text(label)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Color.secondary.opacity(walkDirection == direction ? 0.35 : 0.15))
+            .cornerRadius(10)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        if walkDirection != direction { startWalk(direction, source: "Hold \(label)") }
+                    }
+                    .onEnded { _ in stopWalk(reason: "Finger lifted.") }
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityHint("Double tap for one step \(direction.rawValue). Press and hold, or use the Walk continuously action, to keep walking; release to stop.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { performMove(direction, source: "Touch \(label)") }
+            .accessibilityAction(named: "Walk continuously \(direction.rawValue)") {
+                startWalk(direction, source: "Walk continuously")
+            }
+            .accessibilityAction(named: "Stop walking") {
+                stopWalk(reason: "Stopped.")
+                feedback("Stopped walking. \(game.status)")
+            }
     }
 
     private var actionRow: some View {
@@ -840,6 +939,149 @@ struct ContentView: View {
         .padding()
         .background(Color.secondary.opacity(0.12))
         .cornerRadius(12)
+    }
+}
+
+/// 0.46-second stride clock for hold-to-walk.
+final class WalkTicker: ObservableObject {
+    @Published var tick = 0
+    private var timer: Timer?
+    func start() {
+        stop()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.46, repeats: true) { [weak self] _ in
+            self?.tick += 1
+        }
+    }
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+}
+
+// MARK: - Joyomon game surface (direct touch)
+
+/// Direct-interaction game area like Joyomon's: VoiceOver lets
+/// swipes and taps reach the game here. One-finger swipe starts
+/// walking that way and keeps walking while the finger stays down;
+/// lifting stops. Double tap interacts, single tap examines,
+/// two-finger swipe turns in place. The movement buttons below
+/// remain as the accessible fallback.
+struct WalkSurfaceView: UIViewRepresentable {
+    var onSwipe: (Direction) -> Void
+    var onSwipeEnded: () -> Void
+    var onDoubleTap: () -> Void
+    var onSingleTap: () -> Void
+    var onTwoFingerSwipe: (Bool) -> Void
+
+    func makeUIView(context: Context) -> WalkSurfaceUIView {
+        let view = WalkSurfaceUIView()
+        view.onSwipe = onSwipe
+        view.onSwipeEnded = onSwipeEnded
+        view.onDoubleTap = onDoubleTap
+        view.onSingleTap = onSingleTap
+        view.onTwoFingerSwipe = onTwoFingerSwipe
+        return view
+    }
+
+    func updateUIView(_ uiView: WalkSurfaceUIView, context: Context) {
+        uiView.onSwipe = onSwipe
+        uiView.onSwipeEnded = onSwipeEnded
+        uiView.onDoubleTap = onDoubleTap
+        uiView.onSingleTap = onSingleTap
+        uiView.onTwoFingerSwipe = onTwoFingerSwipe
+    }
+}
+
+final class WalkSurfaceUIView: UIView {
+    var onSwipe: ((Direction) -> Void)?
+    var onSwipeEnded: (() -> Void)?
+    var onDoubleTap: (() -> Void)?
+    var onSingleTap: (() -> Void)?
+    var onTwoFingerSwipe: ((Bool) -> Void)?
+
+    private var active: [UITouch: CGPoint] = [:]
+    private var seqFingers = 0
+    private var startCentroid = CGPoint.zero
+    private var swiped = false
+    private var seqStart: TimeInterval = 0
+    private var pendingTap: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        isAccessibilityElement = true
+        accessibilityLabel = "Game area"
+        accessibilityHint = "Direct touch. Swipe and keep your finger down to keep walking, lift to stop. Double tap interacts, single tap examines, two-finger swipe turns."
+        accessibilityTraits = [.allowsDirectInteraction]
+        backgroundColor = UIColor.secondarySystemBackground
+        layer.cornerRadius = 12
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func centroid() -> CGPoint {
+        let pts = active.keys.map { $0.location(in: self) }
+        guard !pts.isEmpty else { return .zero }
+        return CGPoint(x: pts.map { $0.x }.reduce(0, +) / CGFloat(pts.count),
+                       y: pts.map { $0.y }.reduce(0, +) / CGFloat(pts.count))
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if active.isEmpty {
+            seqFingers = 0
+            swiped = false
+            seqStart = event?.timestamp ?? ProcessInfo.processInfo.systemUptime
+        }
+        for t in touches { active[t] = t.location(in: self) }
+        seqFingers = max(seqFingers, active.count)
+        startCentroid = centroid()
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard !swiped, !active.isEmpty else { return }
+        let c = centroid()
+        let dx = c.x - startCentroid.x
+        let dy = c.y - startCentroid.y
+        guard max(abs(dx), abs(dy)) >= 28 else { return }
+        swiped = true
+        pendingTap?.invalidate()
+        if seqFingers >= 2 {
+            onTwoFingerSwipe?(dx < 0)
+        } else {
+            let dir: Direction = abs(dx) >= abs(dy)
+                ? (dx > 0 ? .east : .west)
+                : (dy > 0 ? .south : .north)
+            onSwipe?(dir)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finish(touches, cancelled: false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finish(touches, cancelled: true)
+    }
+
+    private func finish(_ touches: Set<UITouch>, cancelled: Bool) {
+        for t in touches { active.removeValue(forKey: t) }
+        guard active.isEmpty else { return }
+        if swiped {
+            if seqFingers < 2 { onSwipeEnded?() }
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !cancelled, seqFingers == 1, now - seqStart < 0.6 else { return }
+        if pendingTap != nil {
+            pendingTap?.invalidate()
+            pendingTap = nil
+            onDoubleTap?()
+        } else {
+            pendingTap = Timer.scheduledTimer(withTimeInterval: 0.30, repeats: false) { [weak self] _ in
+                self?.pendingTap = nil
+                self?.onSingleTap?()
+            }
+        }
     }
 }
 
@@ -1284,6 +1526,55 @@ struct SettingsView: View {
                         Text("Gentle").tag("Gentle")
                         Text("Vivid").tag("Vivid")
                         Text("Graphic").tag("Graphic")
+                    }
+                }
+                Section("Navigation — Joyomon style") {
+                    Picker("Step announcements", selection: $game.stepAnnouncements) {
+                        Text("Quiet Joyomon").tag("Quiet Joyomon")
+                        Text("Every step").tag("Every step")
+                    }
+                    .onChange(of: game.stepAnnouncements) { value in
+                        VoiceStudio.shared.speak("Step announcements: \(value). \(value == "Quiet Joyomon" ? "Footsteps, sonar and beacons carry ordinary steps; speech for surface changes and things beside you." : "Every step is spoken, as before.")", character: "Parallel Charlie", interrupt: true)
+                    }
+                    Text("Swipe on the game area and keep your finger down to keep walking, or press and hold a movement button. One realistic stride every 0.46 seconds; lift to stop. Bumps, doors and battles stop the walk.")
+                        .font(.footnote)
+                    Toggle("Looped beacons", isOn: $game.beaconsOn)
+                        .onChange(of: game.beaconsOn) { value in
+                            VoiceStudio.shared.speak("Looped beacons \(value ? "on. People, doors, chests, healing, shops and objects sing from where they stand." : "off.")", character: "Parallel Charlie", interrupt: true)
+                        }
+                    HStack {
+                        Text("Beacon volume")
+                        Slider(value: $game.beaconVolume, in: 0...1)
+                    }
+                    Picker("Beacon range steps", selection: $game.beaconRange) {
+                        Text("4").tag(4); Text("6").tag(6); Text("8").tag(8)
+                        Text("10").tag(10); Text("12").tag(12); Text("16").tag(16)
+                    }
+                    Text("Learn sounds — hear each beacon by name. Pan follows east and west; loudness swells approaching and fades leaving. Import loop_npc.wav, loop_door.wav, loop_chest.wav, loop_healing.wav, loop_shop.wav or loop_object.wav in Import files to use your own.")
+                        .font(.footnote)
+                    Button("Learn person beacon") {
+                        NativeAudio.shared.previewBeacon(kind: "loop_npc")
+                        VoiceStudio.shared.speak("Person beacon. A soft murmur hum that pans towards the person.", character: "Parallel Charlie", interrupt: true)
+                    }
+                    Button("Learn door beacon") {
+                        NativeAudio.shared.previewBeacon(kind: "loop_door")
+                        VoiceStudio.shared.speak("Door beacon. A soft chime that pans towards the door or exit.", character: "Parallel Charlie", interrupt: true)
+                    }
+                    Button("Learn chest beacon") {
+                        NativeAudio.shared.previewBeacon(kind: "loop_chest")
+                        VoiceStudio.shared.speak("Chest and hidden treasure beacon. A sparkling shimmer.", character: "Parallel Charlie", interrupt: true)
+                    }
+                    Button("Learn healing beacon") {
+                        NativeAudio.shared.previewBeacon(kind: "loop_healing")
+                        VoiceStudio.shared.speak("Healing beacon. A warm bell with a slow breathing swell.", character: "Parallel Charlie", interrupt: true)
+                    }
+                    Button("Learn shop beacon") {
+                        NativeAudio.shared.previewBeacon(kind: "loop_shop")
+                        VoiceStudio.shared.speak("Shop beacon. A friendly shop bell from the counter.", character: "Parallel Charlie", interrupt: true)
+                    }
+                    Button("Learn object beacon") {
+                        NativeAudio.shared.previewBeacon(kind: "loop_object")
+                        VoiceStudio.shared.speak("Object beacon. A quiet tick hum from useful objects.", character: "Parallel Charlie", interrupt: true)
                     }
                 }
                 Section("Manamon sonar") {

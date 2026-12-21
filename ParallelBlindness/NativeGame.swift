@@ -130,8 +130,27 @@ final class NativeGame: ObservableObject {
 
     private var openedChests: Set<String> = []
     private var blockPositions: [String: (Int, Int)] = [:]
-    private var beaconTimer: Timer?
     private let audio = NativeAudio.shared
+    /// Joyomon-style navigation settings, persisted. Quiet steps is
+    /// the default: footsteps, sonar and beacons carry ordinary
+    /// walking, speech only for useful changes.
+    @Published var stepAnnouncements: String = UserDefaults.standard.string(forKey: "pb-step-announcements") ?? "Quiet Joyomon" {
+        didSet { UserDefaults.standard.set(stepAnnouncements, forKey: "pb-step-announcements") }
+    }
+    @Published var beaconsOn: Bool = UserDefaults.standard.object(forKey: "pb-beacons-on") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(beaconsOn, forKey: "pb-beacons-on"); refreshNavigationAudio() }
+    }
+    @Published var beaconVolume: Double = UserDefaults.standard.object(forKey: "pb-beacon-volume") as? Double ?? 0.8 {
+        didSet { UserDefaults.standard.set(beaconVolume, forKey: "pb-beacon-volume"); refreshNavigationAudio() }
+    }
+    @Published var beaconRange: Int = UserDefaults.standard.object(forKey: "pb-beacon-range") as? Int ?? 10 {
+        didSet { UserDefaults.standard.set(beaconRange, forKey: "pb-beacon-range"); refreshNavigationAudio() }
+    }
+    var navigationActive = false
+    private var lastSurface = ""
+    private var lastNearbyKey = ""
+    private var lastBumpText = ""
+    private var lastBumpAt = Date.distantPast
 
     private var cachedChapterNumber = -1
     private var cachedChapter: ChapterData?
@@ -200,10 +219,10 @@ final class NativeGame: ObservableObject {
             self.roomIndex = 0
             self.x = 4; self.y = 3; self.facing = .east; self.questStep = 0
             self.battle = nil
+            self.navigationActive = true
             self.audio.start()
             self.audio.playMusic(theme: self.musicTheme)
-            self.startBeacons()
-            self.updateSonar()
+            self.refreshNavigationAudio()
             let c = self.chapter
             self.announce("Chapter \(n): \(c.title). \(self.room.name). Quest: \(self.questText). Facing east. \(self.wallSummary())")
             Haptics.play("success")
@@ -228,8 +247,7 @@ final class NativeGame: ObservableObject {
                 self.apply(save)
                 self.announce("Continued. Chapter \(self.chapterNumber): \(self.chapter.title). \(self.room.name). Quest: \(self.questText).")
                 self.audio.playMusic(theme: self.musicTheme)
-                self.startBeacons()
-                self.updateSonar()
+                self.refreshNavigationAudio()
                 completion?()
             } else {
                 self.startChapter(1, playLoading: false, completion: completion)
@@ -251,34 +269,67 @@ final class NativeGame: ObservableObject {
         facing = left ? facing.left : facing.right
         audio.playTone(freq: left ? 440 : 554, seconds: 0.12, gain: 0.2, pan: left ? -0.6 : 0.6)
         Haptics.play("button")
-        announce("Turned \(left ? "left" : "right"). Facing \(facing.rawValue). \(wallSummary())")
-        updateSonar()
+        let ahead = wallDistance(facing)
+        announce("Facing \(facing.rawValue). Wall ahead \(ahead > sonarRange ? "beyond \(sonarRange) steps" : "\(ahead) step\(ahead == 1 ? "" : "s")").")
+        refreshNavigationAudio()
     }
 
-    func move(_ dir: Direction) {
-        if DiscLoader.shared.rejectIfLoading(source: "Move \(dir.rawValue)") { return }
+    /// One stride. Returns true when the step happened (including
+    /// through a door or into battle), false on a bump, so hold-to-
+    /// walk input stops cleanly instead of grinding into a wall.
+    @discardableResult
+    func move(_ dir: Direction) -> Bool {
+        if DiscLoader.shared.rejectIfLoading(source: "Move \(dir.rawValue)") { return false }
         facing = dir
         let nx = x + dir.dx
         let ny = y + dir.dy
         let r = room
         // Pushable block?
         if let block = currentBlocks().first(where: { $0.x == nx && $0.y == ny }) {
-            push(block, dir: dir)
-            updateSonar()
-            return
+            let moved = push(block, dir: dir)
+            refreshNavigationAudio()
+            return moved
         }
         let tile = r.tile(nx, ny)
         if tile == "#" {
-            bump(material: tile == "#" ? "wall" : "water")
-            updateSonar()
-            return
+            bump(material: wallMaterial(), what: "Wall")
+            refreshNavigationAudio()
+            return false
         }
         if let npc = r.npcs.first(where: { $0.x == nx && $0.y == ny }) {
-            bump(material: "person")
-            announce("\(npc.name) is there. \(npc.line)", character: npc.name)
-            updateSonar()
-            return
+            bump(material: "person", what: npc.name, hint: "Press Interact to talk.")
+            refreshNavigationAudio()
+            return false
         }
+        if let entry = rosterHere().first(where: { $0.x == nx && $0.y == ny }) {
+            bump(material: "person", what: entry.npc.name,
+                 hint: "Feeling \(entry.npc.mood), needs \(entry.npc.need). Press Encourage.")
+            refreshNavigationAudio()
+            return false
+        }
+        if let chest = r.chests.first(where: { $0.x == nx && $0.y == ny }) {
+            _ = chest
+            bump(material: "wood", what: "Chest", hint: "Press Interact to open it.")
+            refreshNavigationAudio()
+            return false
+        }
+        if let object = r.objects.first(where: { $0.x == nx && $0.y == ny }) {
+            bump(material: material(forName: object.name), what: object.name,
+                 hint: "Press Interact.")
+            refreshNavigationAudio()
+            return false
+        }
+        if let heal = r.healPoint, heal.x == nx, heal.y == ny {
+            bump(material: "glass", what: "Healing point", hint: "Press Interact to rest and heal.")
+            refreshNavigationAudio()
+            return false
+        }
+        if r.shop, nx == shopCounter.x, ny == shopCounter.y {
+            bump(material: "wood", what: "Shop counter", hint: "Press Interact, or Menu then Shop.")
+            refreshNavigationAudio()
+            return false
+        }
+        let previousSurface = surfaceAt(x, y)
         x = nx; y = ny; steps += 1
         let surface = surfaceAt(x, y)
         audio.footstep(surface: surface)
@@ -286,31 +337,83 @@ final class NativeGame: ObservableObject {
         // Door?
         if let door = r.doors.first(where: { $0.x == x && $0.y == y }) {
             enterDoor(door)
-            return
+            return true
         }
         let panelBeforeSpecial = panel
-        // Heal point?
-        if let heal = r.healPoint, heal.x == x, heal.y == y {
-            healParty()
-        }
-        // Hidden item: one per chapter at a fixed secret tile.
         checkHidden()
-        // Random encounter
         if r.encounterRate > 0 && steps % 7 == 0 && Int.random(in: 1...100) <= r.encounterRate {
             startBattle()
-            updateSonar()
-            return
+            refreshNavigationAudio()
+            return true
         }
         status = "\(room.name). Facing \(facing.rawValue). Surface \(surface). \(nearestSummary())"
-        if panel == panelBeforeSpecial {
+        if panel != panelBeforeSpecial {
+            panel = status
+        } else if stepAnnouncements == "Every step" {
             announce("\(dir.rawValue.capitalized). \(status)")
         } else {
+            // Quiet Joyomon steps: the footstep, sonar and beacons
+            // answer every stride; speech only when something useful
+            // changed — a new surface underfoot, or someone/something
+            // newly beside you.
             panel = status
+            let nearby = nearbyInteractable()
+            if surface != previousSurface && surface != lastSurface {
+                announce("\(surface.capitalized) underfoot. Facing \(facing.rawValue).")
+            } else if let nearby, nearby.key != lastNearbyKey {
+                announce("\(nearby.text) beside you. Press Interact.")
+            }
+            lastNearbyKey = nearby?.key ?? ""
         }
-        updateSonar()
+        lastSurface = surface
+        refreshNavigationAudio()
+        return true
     }
 
-    private func bump(material: String) {
+    private func nearbyInteractable() -> (key: String, text: String)? {
+        let r = room
+        if let npc = r.npcs.first(where: { distance($0.x, $0.y) == 1 }) {
+            return ("npc-\(npc.name)", npc.name)
+        }
+        if let entry = rosterHere().first(where: { distance($0.x, $0.y) == 1 }) {
+            return ("roster-\(entry.npc.id)", "\(entry.npc.name), feeling \(entry.npc.mood)")
+        }
+        if r.chests.contains(where: { distance($0.x, $0.y) == 1 }) {
+            return ("chest", "A chest")
+        }
+        if let heal = r.healPoint, distance(heal.x, heal.y) == 1 {
+            return ("heal", "The healing point")
+        }
+        if r.shop, distance(shopCounter.x, shopCounter.y) == 1 {
+            return ("shop", "The shop counter")
+        }
+        if let door = r.doors.first(where: { distance($0.x, $0.y) == 1 }) {
+            return ("door-\(door.label)", "Door, \(door.label)")
+        }
+        return nil
+    }
+
+    /// Where the shop counter stands in a shop room.
+    var shopCounter: (x: Int, y: Int) { (x: 8, y: 1) }
+
+    private func wallMaterial() -> String {
+        let text = (room.name + " " + room.surface).lowercased()
+        if text.contains("garage") || text.contains("metal") { return "metal" }
+        if text.contains("supermarket") || text.contains("woolworths") || text.contains("noel") { return "glass" }
+        if text.contains("ramp") || text.contains("wood") || text.contains("gate") { return "wood" }
+        if text.contains("concrete") || text.contains("park") || text.contains("grass") { return "stone" }
+        return "wall"
+    }
+
+    private func material(forName name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("stone") || n.contains("concrete") || n.contains("brick") { return "stone" }
+        if n.contains("metal") || n.contains("gate") || n.contains("car") { return "metal" }
+        if n.contains("glass") || n.contains("window") { return "glass" }
+        return "wood"
+    }
+
+    private func bump(material: String, what: String = "Wall", hint: String = "") {
         let earcon: String
         switch material {
         case "person": earcon = "person"
@@ -322,7 +425,17 @@ final class NativeGame: ObservableObject {
         }
         audio.earcon(earcon)
         Haptics.play("wall")
-        announce("Bump. \(material == "person" ? "Someone" : "Wall") to the \(facing.rawValue) in \(room.name).")
+        let text = "\(what) to the \(facing.rawValue).\(hint.isEmpty ? "" : " \(hint)")"
+        status = text
+        panel = text
+        // Joyomon rule: the earcon and haptic answer every bump, but
+        // the same spoken bump is not repeated within 1.5 seconds.
+        let now = Date()
+        if text != lastBumpText || now.timeIntervalSince(lastBumpAt) > 1.5 {
+            lastBumpText = text
+            lastBumpAt = now
+            if autoSpeak { VoiceStudio.shared.speak(text, character: "Narrator", interrupt: true) }
+        }
     }
 
     private func enterDoor(_ door: Door) {
@@ -337,6 +450,7 @@ final class NativeGame: ObservableObject {
         let doorText = (door.label + " " + room.name).lowercased()
         let major = majorWords.contains { doorText.contains($0) }
         let from = room.name
+        let fromIndex = roomIndex
         let portal = room.name.lowercased().contains("portal") || door.label.lowercased().contains("portal")
         DiscLoader.shared.run(moment: .majorDoor,
                               label: "Loading through \(door.label) from \(from).",
@@ -345,18 +459,34 @@ final class NativeGame: ObservableObject {
             self.audio.earcon(portal ? "portal" : "door")
             Haptics.play("door")
             self.roomIndex = door.room
-            // Arrive just inside the matching door of the new room.
+            // Arrive just inside the matching door — the one that
+            // leads back to the room we came from — facing into the
+            // new room, never on the door tile itself, so walking
+            // on does not immediately retrigger it and turning back
+            // is one predictable step.
             let doors = self.room.doors
-            if let back = doors.first(where: { $0.label.lowercased().contains("back") }) ?? doors.first {
-                self.x = min(max(back.x + (back.x == 0 ? 1 : -1), 1), self.room.width - 2)
-                self.y = back.y
+            if let match = doors.first(where: { $0.room == fromIndex }) ?? doors.first {
+                if match.x == 0 {
+                    self.x = 1; self.y = match.y; self.facing = .east
+                } else if match.x >= self.room.width - 1 {
+                    self.x = self.room.width - 2; self.y = match.y; self.facing = .west
+                } else if match.y == 0 {
+                    self.x = match.x; self.y = 1; self.facing = .south
+                } else if match.y >= self.room.height - 1 {
+                    self.x = match.x; self.y = self.room.height - 2; self.facing = .north
+                } else {
+                    self.x = match.x; self.y = match.y
+                }
             } else {
                 self.x = 4; self.y = 3
             }
+            self.lastSurface = self.surfaceAt(self.x, self.y)
+            self.lastNearbyKey = ""
+
             self.audio.footstep(surface: self.room.surface)
             self.advanceQuestIfRoomMatches()
-            self.announce("Left \(from). Entered \(self.room.name) through \(door.label). Surface \(self.room.surface). Quest: \(self.questText). \(self.nearestSummary())")
-            self.updateSonar()
+            self.announce("Left \(from). Entered \(self.room.name) through \(door.label). Facing \(self.facing.rawValue). Surface \(self.room.surface). Quest: \(self.questText). \(self.nearestSummary())")
+            self.refreshNavigationAudio()
         }
     }
 
@@ -399,13 +529,13 @@ final class NativeGame: ObservableObject {
         "\(chapterNumber)-\(roomIndex)-\(block.name)"
     }
 
-    private func push(_ block: PushBlock, dir: Direction) {
+    @discardableResult
+    private func push(_ block: PushBlock, dir: Direction) -> Bool {
         let bx = block.x + dir.dx
         let by = block.y + dir.dy
-        if room.tile(bx, by) == "#" {
-            bump(material: "stone")
-            announce("\(block.name) will not move that way. Wall behind it.")
-            return
+        if room.tile(bx, by) == "#" || room.doors.contains(where: { $0.x == bx && $0.y == by }) {
+            bump(material: "stone", what: block.name, hint: "It will not move that way.")
+            return false
         }
         blockPositions[blockKey(block)] = (bx, by)
         x += dir.dx; y += dir.dy; steps += 1
@@ -413,6 +543,7 @@ final class NativeGame: ObservableObject {
         audio.footstep(surface: room.surface)
         Haptics.play("push")
         announce("Pushed \(block.name) \(dir.rawValue). It scrapes and settles.")
+        return true
     }
 
     /// Roster NPCs present in this room, positioned on free tiles.
@@ -476,6 +607,12 @@ final class NativeGame: ObservableObject {
         let r = room
         let fx = x + facing.dx
         let fy = y + facing.dy
+        if let entry = rosterHere().first(where: { abs($0.x - x) + abs($0.y - y) <= 1 }) {
+            audio.earcon("npc")
+            Haptics.play("hug")
+            announce("\(entry.npc.name) is feeling \(entry.npc.mood) and needs \(entry.npc.need). Press Encourage to lift their day.", character: entry.npc.name)
+            return
+        }
         if let npc = r.npcs.first(where: { abs($0.x - x) + abs($0.y - y) <= 1 }) {
             audio.earcon("npc")
             Haptics.play("hug")
@@ -530,16 +667,38 @@ final class NativeGame: ObservableObject {
         announce("All healed. Party rested, eeffoc warm, bodies thanked.", character: "Parallel Charlie")
     }
 
-    private func checkHidden() {
-        // Secret tile per chapter, deterministic.
-        let hx = 2 + (chapterNumber * 3) % max(1, room.width - 4)
-        let hy = 2 + (chapterNumber * 5) % max(1, room.height - 4)
-        if x == hx && y == hy && !hiddenFound.contains(chapterNumber) {
-            hiddenFound.insert(chapterNumber)
-            gold += 25
-            audio.earcon("success")
-            announce("Hidden treasure found in chapter \(chapterNumber)! \(hiddenFound.count) of 200. Plus 25 gold.", character: "Parallel Charlie")
+    /// The chapter's hidden treasure tile: deterministic, on a free
+    /// floor tile (never inside a wall, door, person or chest), so
+    /// its beacon can always be walked to.
+    func hiddenTile() -> (x: Int, y: Int)? {
+        guard !hiddenFound.contains(chapterNumber) else { return nil }
+        let r = room
+        let occupied = Set(r.npcs.map { "\($0.x),\($0.y)" }
+            + rosterHere().map { "\($0.x),\($0.y)" }
+            + r.objects.map { "\($0.x),\($0.y)" }
+            + r.chests.map { "\($0.x),\($0.y)" }
+            + r.doors.map { "\($0.x),\($0.y)" }
+            + currentBlocks().map { "\($0.x),\($0.y)" })
+        let startX = 2 + (chapterNumber * 3) % max(1, r.width - 4)
+        let startY = 2 + (chapterNumber * 5) % max(1, r.height - 4)
+        for dy in 0..<r.height {
+            for dx in 0..<r.width {
+                let hx = 1 + (startX + dx) % max(1, r.width - 2)
+                let hy = 1 + (startY + dy) % max(1, r.height - 2)
+                if r.tile(hx, hy) != "#" && !occupied.contains("\(hx),\(hy)") {
+                    return (hx, hy)
+                }
+            }
         }
+        return nil
+    }
+
+    private func checkHidden() {
+        guard let tile = hiddenTile(), x == tile.x, y == tile.y else { return }
+        hiddenFound.insert(chapterNumber)
+        gold += 25
+        audio.earcon("success")
+        announce("Hidden treasure found in chapter \(chapterNumber)! \(hiddenFound.count) of 200. Plus 25 gold.", character: "Parallel Charlie")
     }
 
     // MARK: Scan / listen / examine
@@ -568,6 +727,8 @@ final class NativeGame: ObservableObject {
         for chest in r.chests { lines.append((distance(chest.x, chest.y), "Chest, \(distance(chest.x, chest.y)) steps \(bearing(chest.x, chest.y))")) }
         for block in currentBlocks() { lines.append((distance(block.x, block.y), "\(block.name), pushable, \(distance(block.x, block.y)) steps \(bearing(block.x, block.y))")) }
         if let heal = r.healPoint { lines.append((distance(heal.x, heal.y), "Healing point, \(distance(heal.x, heal.y)) steps \(bearing(heal.x, heal.y))")) }
+        if r.shop { lines.append((distance(shopCounter.x, shopCounter.y), "Shop counter, \(distance(shopCounter.x, shopCounter.y)) steps \(bearing(shopCounter.x, shopCounter.y))")) }
+        if let hidden = hiddenTile() { lines.append((distance(hidden.x, hidden.y), "Hidden treasure hum, \(distance(hidden.x, hidden.y)) steps \(bearing(hidden.x, hidden.y))")) }
         let sorted = lines.sorted { $0.0 < $1.0 }.map { $0.1 }
         let text = sorted.isEmpty ? "Scan: nothing nearby in \(r.name)." : "Scan, nearest first. " + sorted.joined(separator: ". ") + "."
         announce(text)
@@ -593,8 +754,8 @@ final class NativeGame: ObservableObject {
 
     func listen() {
         if DiscLoader.shared.rejectIfLoading(source: "Listen") { return }
-        audio.earcon("doorbeacon")
-        announce("Listening. \(wallSummary()) Door beacon \(nearestDoorText()). Surface \(room.surface).")
+        refreshNavigationAudio()
+        announce("Listening. \(wallSummary()) Beacons sing from people, doors, chests, healing, shops and objects — pan and loudness follow where they stand. Nearest door \(nearestDoorText()). Surface \(room.surface).")
     }
 
     private func nearestDoorText() -> String {
@@ -634,25 +795,68 @@ final class NativeGame: ObservableObject {
         return "Manamon sonar: north wall 220 hertz \(one(.north, "north")); east wall 880 hertz right ear \(one(.east, "east")); south wall 147 hertz \(one(.south, "south")); west wall 440 hertz left ear \(one(.west, "west"))."
     }
 
-    func updateSonar() {
+    func updateSonar() { refreshNavigationAudio() }
+
+    /// Sonar plus looped beacons, refreshed after every step, turn
+    /// and room change so pan and loudness always tell the truth.
+    func refreshNavigationAudio() {
         audio.updateSonar(north: wallDistance(.north), east: wallDistance(.east),
                           south: wallDistance(.south), west: wallDistance(.west),
                           surface: room.surface, range: sonarRange, enabled: sonarOn)
+        audio.updateBeacons(beaconVoices())
     }
 
-    private func startBeacons() {
-        beaconTimer?.invalidate()
-        beaconTimer = Timer.scheduledTimer(withTimeInterval: 2.2, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            if let door = self.room.doors.min(by: { self.distance($0.x, $0.y) < self.distance($1.x, $1.y) }) {
-                let d = self.distance(door.x, door.y)
-                if d <= 6 {
-                    self.audio.playTone(freq: 1046, seconds: 0.1,
-                                        gain: Float(0.16 / Double(max(1, d))),
-                                        pan: Float(max(-1, min(1, door.x - self.x))) * 0.7)
-                }
+    struct BeaconSource {
+        let id: String; let kind: String; let name: String; let x: Int; let y: Int
+    }
+
+    func beaconSources() -> [BeaconSource] {
+        let r = room
+        var out: [BeaconSource] = []
+        for npc in r.npcs { out.append(BeaconSource(id: "npc-\(npc.name)-\(npc.x)-\(npc.y)", kind: "loop_npc", name: npc.name, x: npc.x, y: npc.y)) }
+        for entry in rosterHere() { out.append(BeaconSource(id: "roster-\(entry.npc.id)", kind: "loop_npc", name: entry.npc.name, x: entry.x, y: entry.y)) }
+        for door in r.doors { out.append(BeaconSource(id: "door-\(door.room)-\(door.x)-\(door.y)", kind: "loop_door", name: door.label, x: door.x, y: door.y)) }
+        for chest in r.chests {
+            let key = "\(chapterNumber)-\(roomIndex)-\(chest.x)-\(chest.y)"
+            if !openedChests.contains(key) {
+                out.append(BeaconSource(id: "chest-\(chest.x)-\(chest.y)", kind: "loop_chest", name: "Chest", x: chest.x, y: chest.y))
             }
         }
+        if let hidden = hiddenTile() {
+            out.append(BeaconSource(id: "hidden-\(chapterNumber)", kind: "loop_chest", name: "Hidden treasure", x: hidden.x, y: hidden.y))
+        }
+        if let heal = r.healPoint { out.append(BeaconSource(id: "heal", kind: "loop_healing", name: "Healing point", x: heal.x, y: heal.y)) }
+        if r.shop { out.append(BeaconSource(id: "shop", kind: "loop_shop", name: "Shop counter", x: shopCounter.x, y: shopCounter.y)) }
+        for object in r.objects { out.append(BeaconSource(id: "object-\(object.name)-\(object.x)-\(object.y)", kind: "loop_object", name: object.name, x: object.x, y: object.y)) }
+        for block in currentBlocks() { out.append(BeaconSource(id: "block-\(block.name)", kind: "loop_object", name: block.name, x: block.x, y: block.y)) }
+        return out
+    }
+
+    /// Joyomon selection: nearest first, at most 12 voices, and the
+    /// nearest of every kind always kept so a healing bell is never
+    /// crowded out. Pan is the east/west share of the offset;
+    /// volume falls with distance and swells approaching.
+    func beaconVoices() -> [(id: String, kind: String, pan: Float, volume: Float)] {
+        guard navigationActive, beaconsOn, battle == nil else { return [] }
+        let range = max(4, min(16, beaconRange))
+        let inRange = beaconSources()
+            .map { (source: $0, dist: distance($0.x, $0.y)) }
+            .filter { $0.dist <= range }
+            .sorted { $0.dist != $1.dist ? $0.dist < $1.dist : $0.source.name < $1.source.name }
+        var chosen: [(source: BeaconSource, dist: Int)] = []
+        for kind in ["loop_npc", "loop_door", "loop_chest", "loop_healing", "loop_shop", "loop_object"] {
+            if let first = inRange.first(where: { $0.source.kind == kind }) { chosen.append(first) }
+        }
+        for entry in inRange where chosen.count < 12 && !chosen.contains(where: { $0.source.id == entry.source.id }) {
+            chosen.append(entry)
+        }
+        return chosen.map { entry in
+            let dx = entry.source.x - x
+            let pan: Float = entry.dist == 0 ? 0 : Float(max(-1.0, min(1.0, Double(dx) / Double(entry.dist))))
+            let t = 1.0 - Double(entry.dist) / Double(range + 1)
+            let volume = Float(max(0.0, min(1.0, beaconVolume)) * t * t) * 0.5
+            return (id: entry.source.id, kind: entry.source.kind, pan: pan, volume: volume)
+        }.filter { $0.volume > 0.002 }
     }
 
     // MARK: Battle (gentle, compassionate: worries, not monsters)
@@ -672,6 +876,7 @@ final class NativeGame: ObservableObject {
             self.audio.earcon("battle")
             Haptics.play("battle")
             self.announce(state.log, character: "Parallel Charlie")
+            self.refreshNavigationAudio()
         }
     }
 
@@ -802,9 +1007,9 @@ if announceSave { announce("Saved in slot \(slot). Chapter \(chapterNumber), \(r
         steadiness = save.steadiness; courage = save.courage; love = save.love; body = save.body
         openedChests = Set(save.openedChests); steps = save.steps; hiddenFound = Set(save.hiddenFound)
         battle = nil
+        navigationActive = true
         audio.playMusic(theme: musicTheme)
-        startBeacons()
-        updateSonar()
+        refreshNavigationAudio()
     }
 
     func slotSummary(_ slot: Int) -> String {

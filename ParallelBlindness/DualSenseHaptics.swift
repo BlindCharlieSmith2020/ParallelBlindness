@@ -393,7 +393,7 @@ final class ControllerInput: ObservableObject {
 
         let now = Date()
         if let direction {
-            if direction != lastDirection || now.timeIntervalSince(lastDirectionAt) >= 0.30 {
+            if direction != lastDirection || now.timeIntervalSince(lastDirectionAt) >= 0.46 {
                 emit(direction, direction.rawValue.capitalized)
                 lastDirection = direction
                 lastDirectionAt = now

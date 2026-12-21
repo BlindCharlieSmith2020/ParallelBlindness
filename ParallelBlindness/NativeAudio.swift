@@ -136,6 +136,9 @@ final class NativeAudio {
     private var fallbackLoopPlayers: [String: AVAudioPlayer] = [:]
     private var fallbackEffectPlayers: [AVAudioPlayer] = []
     private var sonarPlayers: [String: AVAudioPlayerNode] = [:]
+    /// Looped Joyomon-style beacons, one player per singing source.
+    private var beaconPlayers: [String: AVAudioPlayer] = [:]
+    private var beaconPreviewPlayer: AVAudioPlayer?
     private var sonarGains: [String: AVAudioMixerNode] = [:]
     private var effectPlayers: [AVAudioPlayerNode] = []
     private var musicPlayer: AVAudioPlayer?
@@ -494,6 +497,93 @@ final class NativeAudio {
             player.play()
         }
         sonarGains[name]?.outputVolume = gain
+    }
+
+    // MARK: - Looped beacons (Joyomon/Manamon Learn sounds)
+
+    /// Generated seamless loop per beacon kind: distinct pitch,
+    /// wobble and breathiness, phase-continuous at the loop point.
+    /// Charlie's own loop_npc.wav / loop_door.wav / loop_chest.wav /
+    /// loop_healing.wav / loop_shop.wav / loop_object.wav in
+    /// Documents/beacons (or Documents/sounds) override, ship-empty.
+    private func beaconSpec(_ kind: String) -> (freq: Double, wobble: Double, noise: Float, seconds: Double) {
+        switch kind {
+        case "loop_npc": return (330, 2.0, 0.45, 2.0)      // soft human murmur hum
+        case "loop_door": return (1046, 1.0, 0.10, 2.0)    // wooden-door chime
+        case "loop_chest": return (1568, 3.0, 0.20, 1.5)   // treasure shimmer
+        case "loop_healing": return (659, 0.5, 0.15, 3.0)  // warm breathing bell
+        case "loop_shop": return (880, 1.5, 0.12, 2.0)     // shop bell
+        default: return (587, 2.5, 0.30, 1.5)              // object tick hum
+        }
+    }
+
+    private func importedBeaconURL(_ kind: String) -> URL? {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        for folder in ["beacons", "sounds"] {
+            let url = docs.appendingPathComponent(folder).appendingPathComponent(kind + ".wav")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    private func makeBeaconPlayer(kind: String) -> AVAudioPlayer? {
+        activateSession()
+        if let url = importedBeaconURL(kind), let player = try? AVAudioPlayer(contentsOf: url) {
+            player.numberOfLoops = -1
+            return player
+        }
+        let spec = beaconSpec(kind)
+        guard let buf = toneBuffer(freq: spec.freq, seconds: spec.seconds,
+                                   wobble: spec.wobble, noiseMix: spec.noise),
+              let data = wavData(from: buf),
+              let player = try? AVAudioPlayer(data: data) else { return nil }
+        player.numberOfLoops = -1
+        return player
+    }
+
+    /// Reconcile the singing set after each step/turn/room change:
+    /// new sources start, gone sources stop, everyone else just
+    /// gets fresh pan and volume — no restarting loops mid-song.
+    func updateBeacons(_ voices: [(id: String, kind: String, pan: Float, volume: Float)]) {
+        let wanted = Set(voices.map { $0.id })
+        for (id, player) in beaconPlayers where !wanted.contains(id) {
+            player.stop()
+            beaconPlayers.removeValue(forKey: id)
+        }
+        for voice in voices {
+            if beaconPlayers[voice.id] == nil {
+                guard let player = makeBeaconPlayer(kind: voice.kind) else { continue }
+                player.pan = voice.pan
+                player.volume = voice.volume
+                player.prepareToPlay()
+                player.play()
+                beaconPlayers[voice.id] = player
+            } else if let player = beaconPlayers[voice.id] {
+                player.pan = voice.pan
+                player.volume = voice.volume
+                if !player.isPlaying { player.play() }
+            }
+        }
+    }
+
+    func stopBeacons() {
+        beaconPlayers.values.forEach { $0.stop() }
+        beaconPlayers.removeAll()
+    }
+
+    /// Learn sounds preview: one beacon kind, centre, a few seconds.
+    func previewBeacon(kind: String) {
+        beaconPreviewPlayer?.stop()
+        guard let player = makeBeaconPlayer(kind: kind) else { return }
+        player.numberOfLoops = 1
+        player.pan = 0
+        player.volume = 0.35
+        player.prepareToPlay()
+        player.play()
+        beaconPreviewPlayer = player
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+            if self?.beaconPreviewPlayer === player { player.stop() }
+        }
     }
 
     func stopSonar() {
